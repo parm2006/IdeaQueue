@@ -106,9 +106,9 @@ describe('idea creation', () => {
   });
   it('rejects blank and oversized text or context', () => {
     expect(() => createIdea({ text: ' \n ' })).toThrow();
-    expect(() => createIdea({ text: 'a'.repeat(10001) })).toThrow();
+    expect(() => createIdea({ text: 'a'.repeat(2001) })).toThrow();
     expect(() => createIdea({ text: 'Valid', context: 'a'.repeat(4001) })).toThrow();
-    expect(() => createIdea({ text: 'a'.repeat(10000), context: 'a'.repeat(4000) })).not.toThrow();
+    expect(() => createIdea({ text: 'a'.repeat(2000), context: 'a'.repeat(4000) })).not.toThrow();
   });
   it('rejects invalid priorities and unsupported categories or colors', () => {
     for (const priority of [0, 11, 1.5, NaN, Infinity]) expect(() => createIdea({ text: 'Valid', priority })).toThrow();

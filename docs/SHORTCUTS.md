@@ -6,7 +6,7 @@ On an iPhone with an Action button, open **Settings → Action Button → Shortc
 
 To make a future template ask for authorization during installation, add a setup/import question to the Shortcut on your iPhone and share that version. Keep the default answer blank; recipients paste their own authorization. Shared iCloud copies cannot be edited by this website. See [Apple's import-question guide](https://support.apple.com/en-ca/guide/shortcuts/apdf330fd3a0/ios).
 
-Database setup: run `supabase/schema.sql`, then `supabase/shortcuts.sql` in your project's SQL Editor. Existing deployments apply `supabase/note-text-limit.sql` to raise the note limit to 10,000 characters. The second file is transactional. It uses Supabase's pgcrypto extension in the `extensions` schema.
+Database setup: run `supabase/schema.sql`, then `supabase/shortcuts.sql` in your project's SQL Editor. The second file is transactional. It uses Supabase's pgcrypto extension in the `extensions` schema.
 
 Vercel needs `SUPABASE_URL` and `SUPABASE_ANON_KEY`, using the same project URL and public publishable/anon key as the frontend. The handler also accepts the frontend `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` variables. Do not supply a service-role key.
 
@@ -49,7 +49,7 @@ Sync happens when the Shortcut is run on Wi-Fi. Joining Wi-Fi alone does not tri
 
 The database checks capacity before writes. When the storage guard rejects a note or Supabase is read-only/full, the API returns HTTP 507 with an error and no `saved` count. The template retains the entire local queue. Only `saved > 0` clears it. Reviewed cloud notes are deleted hourly by default; turning hourly deletion off in website Settings retains them until 7 days after review. The hourly sweep then removes expired reviews. Pending notes and the phone's outbox are preserved.
 
-`POST /api/sync` accepts up to 50 newline-separated JSON captures at a time, with up to 10,000 characters in each note and uses the same create-only token checks as `/api/ideas`. It validates the entire local file before making any writes, then returns `201 {"saved": number}` when every capture was accepted. Queues exceeding 50 ideas or 64 KiB are rejected and retained. A partial server failure or interruption after saving but before the phone receives the response can cause duplicates on retry; sync is not an atomic or deduplicated batch.
+`POST /api/sync` accepts up to 50 newline-separated JSON captures at a time and uses the same create-only token checks as `/api/ideas`. It validates the entire local file before making any writes, then returns `201 {"saved": number}` when every capture was accepted. Queues exceeding 50 ideas or 64 KiB are rejected and retained. A partial server failure or interruption after saving but before the phone receives the response can cause duplicates on retry; sync is not an atomic or deduplicated batch.
 
 A Shortcut token grants permission to create notes for its owner. It cannot list, edit or pop notes, impersonate another account, or manage other tokens. Do not put it in a public URL or shared Shortcut. The public Supabase key itself grants no note access. Invalid/revoked capture tokens return 401 when a write is attempted; canceled no-op captures do not contact storage. The endpoint intentionally does not enable browser cross-origin requests; Shortcuts sends a native HTTP request.
 
@@ -64,3 +64,9 @@ End a new thought with the separate word `cancel`. The API compares the final wh
 Direct capture returns HTTP 200 `{ "cancelled": true, "saved": 0 }` without a storage call. Cancellation still requires a structurally valid capture token/header and valid capture fields; a no-op does not check whether that token was issued or revoked. Requests that write notes still validate the token in the database.
 
 For outbox compatibility, `saved` is the number of acknowledged entries, including cancellations. A mixed or all-canceled batch also returns `inserted` and `cancelled` counts; e.g. `{ "saved": 2, "inserted": 0, "cancelled": 2 }`. A positive `saved` lets the existing Shortcut clear its outbox. Any failed real write returns no positive acknowledgement, so the phone retains its queue. Canceled entries never become notes or increase the agent’s new-note count.
+
+## Blank entries and note length
+
+Each note accepts 1–2,000 characters. The entire outbox is sent in one request and may exceed 2,000 characters; the request limit remains 64 KiB and 50 entries. Plain empty or whitespace-only `{"text":""}` placeholders are acknowledged without creating notes. A batch containing blanks returns `ignored_empty` and an accurate `inserted` count; the legacy `saved` field counts acknowledged entries so the installed Shortcut can clear its outbox after success. Invalid nonempty notes, missing text, unknown fields, and empty notes with context still reject the batch before any write.
+
+Existing databases that used the temporary 10,000-character limit can restore the original limit with `supabase/note-text-limit.sql`. The migration preserves existing notes and fails rather than truncating any note that is already too long.

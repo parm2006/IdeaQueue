@@ -64,7 +64,7 @@ The desktop sidebar and Settings include the [shared iPhone Shortcut](https://ww
 
 On supported iPhones, select the installed **Idea Queue Template** under **Settings → Action Button → Shortcut** (or rename it Idea Queue). Allow local file access and select your own **On My iPhone** destination if the imported folder reference needs resetting. The shared template intentionally contains no user's authorization.
 
-The Shortcut retries its queue when run on Wi-Fi; reconnecting alone does not launch a background sync. Each sync accepts at most 50 ideas and a 64 KiB request body. Each idea can contain up to 10,000 characters. The web app itself still requires a connection. Retries after partial writes or a lost server response can create duplicates; batches are not atomic or deduplicated. Queued ideas receive their database timestamp when synced, so priority aging starts then.
+The Shortcut retries its queue when run on Wi-Fi; reconnecting alone does not launch a background sync. Each sync accepts at most 50 ideas and a 64 KiB request body. The web app itself still requires a connection. Retries after partial writes or a lost server response can create duplicates; batches are not atomic or deduplicated. Queued ideas receive their database timestamp when synced, so priority aging starts then.
 
 The capture JSON accepts only `text` (required), `context`, `category`, `priority`, and `color`. Extra fields return HTTP 400; do not send `user_id`, an ID, capture dates, reviewed status, or empty placeholder fields from the Shortcut editor. The database supplies ownership and capture time. Successful capture returns HTTP 201 with the new note's ID and timestamp.
 

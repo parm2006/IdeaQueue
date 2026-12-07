@@ -22,15 +22,35 @@ async function call(req: CaptureRequest, rpc: CaptureRpc = vi.fn().mockResolvedV
 }
 
 describe('Shortcut offline outbox sync', () => {
-  it('accepts notes up to 10,000 characters in one outbox request and rejects 10,001 before any writes', async () => {
-    const longNote = JSON.stringify({ text: 'x'.repeat(10000) });
-    const result = await call(request({ outbox: `${longNote}\n${note}` }));
+  it('skips the two blank entries and one canceled note in a 26-entry outbox', async () => {
+    const entries = Array.from({ length: 26 }, (_, index) => ({ text: `Queued idea ${index}` }));
+    entries[1].text = '';
+    entries[6].text = ' \t ';
+    entries[14].text = 'Discard this cancel';
+    const result = await call(request({ outbox: entries.map(entry => JSON.stringify(entry)).join('\n') }));
     expect(result.status).toBe(201);
-    expect(result.body).toEqual({ saved: 2 });
-    expect(result.rpc).toHaveBeenCalledTimes(2);
-    const invalid = await call(request({ outbox: `${note}\n${JSON.stringify({ text: 'x'.repeat(10001) })}` }));
-    expect(invalid.status).toBe(400);
-    expect(invalid.rpc).not.toHaveBeenCalled();
+    expect(result.body).toEqual({ saved: 26, inserted: 23, cancelled: 1, ignored_empty: 2 });
+    expect(result.rpc).toHaveBeenCalledTimes(23);
+    expect(result.rpc).toHaveBeenNthCalledWith(1, token, expect.objectContaining({ text: 'Queued idea 0' }));
+  });
+  it('acknowledges an all-blank outbox without writing empty notes', async () => {
+    const result = await call(request({ outbox: '{"text":""}\n{"text":"   "}' }));
+    expect(result.body).toEqual({ saved: 2, inserted: 0, cancelled: 0, ignored_empty: 2 });
+    expect(result.rpc).not.toHaveBeenCalled();
+  });
+  it('still rejects malformed entries and keeps meaningful context before any write', async () => {
+    for (const bad of [{}, { text: null }, { text: 7 }, { text: '', context: 'Keep this context' }, { text: '', user_id: 'spoof' }, { text: 'x'.repeat(2001) }]) {
+      const result = await call(request({ outbox: `${note}\n${JSON.stringify(bad)}` }));
+      expect(result.status).toBe(400);
+      expect(result.body).not.toHaveProperty('saved');
+      expect(result.rpc).not.toHaveBeenCalled();
+    }
+  });
+  it('returns no acknowledgement if a real write fails after a blank entry', async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: null, error: { code: '53100' } });
+    const result = await call(request({ outbox: `{"text":""}\n${note}` }), rpc);
+    expect(result.status).toBe(507);
+    expect(result.body).not.toHaveProperty('saved');
   });
   it('acknowledges mixed and all-canceled outboxes so the installed Shortcut can clear them', async () => {
     const canceled = JSON.stringify({ text: 'A thought CaNcEl \n' });
