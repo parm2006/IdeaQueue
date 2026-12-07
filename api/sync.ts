@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { isCancelledCapture } from '../src/lib/queue.js';
 import {
   authorizeCapture, CaptureError, checkStorageError, type CaptureConfig, type CaptureInput, type CaptureRequest,
   type CaptureResponse, type CaptureRpc, parseJsonBody, validateCapture,
@@ -38,7 +39,9 @@ export async function handleSync(request: CaptureRequest, response: CaptureRespo
     const token = authorizeCapture(request);
     const inputs = validateOutbox(parseJsonBody(request, SYNC_BODY_LIMIT));
     if (!config.url || !config.publicKey) throw new CaptureError(503, 'Sync is not configured yet.');
+    let cancelled = 0;
     for (const input of inputs) {
+      if (isCancelledCapture(input.text)) { cancelled++; continue; }
       const { data, error } = await rpc(token, input);
       if (error) {
         checkStorageError(error);
@@ -48,7 +51,10 @@ export async function handleSync(request: CaptureRequest, response: CaptureRespo
       }
       if (!data?.[0]?.id || !data[0].created_at) throw new CaptureError(503, 'Sync could not complete. Try again later.');
     }
-    response.status(201).json({ saved: inputs.length });
+    // The installed Shortcut clears its outbox only when saved > 0; it is a legacy acknowledgement count.
+    response.status(201).json(cancelled
+      ? { saved: inputs.length, inserted: inputs.length - cancelled, cancelled }
+      : { saved: inputs.length });
   } catch (error) {
     const known = error instanceof CaptureError;
     response.status(known ? error.status : 503).json({ error: known ? error.message : 'Sync could not complete. Try again later.' });

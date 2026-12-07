@@ -1,4 +1,4 @@
-import { categories, colors, createIdea, type Category, type Idea, type NoteColor } from '../src/lib/queue';
+import { categories, colors, createIdea, isCancelledCapture, type Category, type Idea, type NoteColor } from '../src/lib/queue';
 
 /** The subset of D1 used here, kept structural so the Worker needs no browser types. */
 export interface IdeaDatabase {
@@ -193,6 +193,7 @@ export async function handleApi(request: Request, env: ApiEnv): Promise<Response
       }
       if (request.method === 'POST') {
         const idea = captureIdea(await readJson(request, SINGLE_BODY_LIMIT));
+        if (isCancelledCapture(idea.text)) return respond({ cancelled: true, saved: 0 });
         await insertIdea(env.DB, idea);
         return respond({ idea }, 201);
       }

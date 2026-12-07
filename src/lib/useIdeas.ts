@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { hosted, workspaceApi, type WorkspaceUser } from './hosted';
 import { supabase } from './supabase';
-import { categories, type Category, type Idea } from './queue';
+import { categories, isCancelledCapture, type Category, type Idea } from './queue';
 
 const columns = 'id,text,context,category,priority,color,created_at,reviewed_at';
 
@@ -95,6 +95,7 @@ export function useIdeas() {
 
   const save = async (idea: Idea, editing = false) => {
     const owner = requireUser();
+    if (!editing && !ideas.some(current => current.id === idea.id) && isCancelledCapture(idea.text)) return false;
     const epoch = workspaceEpoch.current;
     let result: Idea;
     if (hosted) result = (await workspaceApi<{ idea: Idea }>('ideas', idea, 'PUT')).idea;
@@ -115,6 +116,7 @@ export function useIdeas() {
     }
     checkEpoch(epoch);
     setIdeas(current => current.some(i => i.id === result.id) ? current.map(i => i.id === result.id ? result : i) : [...current, result]);
+    return true;
   };
 
   const setReviewedCleanup = async (enabled: boolean) => {

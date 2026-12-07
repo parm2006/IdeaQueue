@@ -22,6 +22,23 @@ async function call(req: CaptureRequest, rpc: CaptureRpc = vi.fn().mockResolvedV
 }
 
 describe('Shortcut offline outbox sync', () => {
+  it('acknowledges mixed and all-canceled outboxes so the installed Shortcut can clear them', async () => {
+    const canceled = JSON.stringify({ text: 'A thought CaNcEl \n' });
+    const mixed = await call(request({ outbox: `${canceled}\n${note}` }));
+    expect(mixed.status).toBe(201);
+    expect(mixed.body).toEqual({ saved: 2, inserted: 1, cancelled: 1 });
+    expect(mixed.rpc).toHaveBeenCalledTimes(1);
+    expect(mixed.rpc).toHaveBeenCalledWith(token, expect.objectContaining({ text: 'Sketch the garden' }));
+    const all = await call(request({ outbox: `${canceled}\n${canceled}` }));
+    expect(all.body).toEqual({ saved: 2, inserted: 0, cancelled: 2 });
+    expect(all.rpc).not.toHaveBeenCalled();
+  });
+  it('preserves the entire outbox on a failure after cancellation', async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: null, error: { code: '53100' } });
+    const result = await call(request({ outbox: `${JSON.stringify({ text: 'cancel' })}\n${note}` }), rpc);
+    expect(result.status).toBe(507);
+    expect(result.body).not.toHaveProperty('saved');
+  });
   it('returns no saved count and stops the batch when capacity rejects a write', async () => {
     const rpc = vi.fn().mockResolvedValue({ data: null, error: { code: '53100' } });
     const result = await call(request({ outbox: `${note}\n${note}` }), rpc);

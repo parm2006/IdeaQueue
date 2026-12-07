@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import { categories, colors, inferCategory, type Category, type NoteColor } from '../src/lib/queue.js';
+import { categories, colors, inferCategory, isCancelledCapture, type Category, type NoteColor } from '../src/lib/queue.js';
 
 // Structural Node request/response types avoid an additional runtime dependency.
 export interface CaptureRequest {
@@ -99,6 +99,10 @@ export async function handleCapture(request: CaptureRequest, response: CaptureRe
     const token = authorizeCapture(request);
     const input = validateCapture(parseJsonBody(request));
     if (!config.url || !config.publicKey) throw new CaptureError(503, 'Capture is not configured yet.');
+    if (isCancelledCapture(input.text)) {
+      response.status(200).json({ cancelled: true, saved: 0 });
+      return;
+    }
     const { data, error } = await rpc(token, input);
     if (error) {
       checkStorageError(error);

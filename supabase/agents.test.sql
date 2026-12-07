@@ -18,8 +18,8 @@ end $$;
 set local role service_role;
 select set_config('request.jwt.claim.sub', '', true) \gset
 do $$ begin
- if (select count(*) from public.read_agent_ideas(current_setting('test.agent_token'))) <> 3 then raise exception 'Visibility or owner isolation failed'; end if;
- if exists(select 1 from public.read_agent_ideas(current_setting('test.agent_token')) where text not in ('shared AI',E'shared aGeNt\n','manual AI')) then raise exception 'Private card leak'; end if;
+ if (select count(*) from public.read_agent_ideas(current_setting('test.agent_token'))) <> 6 then raise exception 'Visibility or owner isolation failed'; end if;
+ if exists(select 1 from public.read_agent_ideas(current_setting('test.agent_token')) where text = 'Other owner AGENT') then raise exception 'Other owner leak'; end if;
  begin
   perform * from public.read_agent_ideas('iqc_' || repeat('a',64));
   raise exception 'Capture token accepted';
@@ -30,7 +30,7 @@ select set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000001
 update public.ideas set text='suffix removed' where text='shared AI';
 set local role service_role;
 do $$ begin
- if (select count(*) from public.read_agent_ideas(current_setting('test.agent_token'))) <> 2 then raise exception 'Unshare failed'; end if;
+ if (select count(*) from public.read_agent_ideas(current_setting('test.agent_token'))) <> 6 then raise exception 'Editing a suffix changed visibility'; end if;
 end $$;
 set local role authenticated;
 select public.revoke_agent_token(:'alice_id');

@@ -123,12 +123,8 @@ export function inferCategory(text: string): Category {
   return categoryKeywords.find(([, keywords]) => keywords.test(text))?.[0] ?? 'General';
 }
 
-export function hasAgentSuffix(text: string): boolean {
-  return /(?:^|\s)(?:ai|agent)$/i.test(text.trim());
-}
-
-export function isAgentVisible(idea: Pick<Idea, 'text'>): boolean {
-  return hasAgentSuffix(idea.text);
+export function isCancelledCapture(text: string): boolean {
+  return text.trim().split(/\s+/).at(-1)?.toLowerCase() === 'cancel';
 }
 
 export function createIdea(input: {

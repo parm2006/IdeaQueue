@@ -36,6 +36,13 @@ function database(first: Idea | null = null) {
 }
 
 describe('hosted API boundary', () => {
+  it('discards canceled service captures without writing a note', async () => {
+    const env = database();
+    const response = await handleApi(request('/api/ideas', 'POST', { text: 'Discard this CANCEL \n' }), env);
+    expect(response?.status).toBe(200);
+    expect(await response?.json()).toEqual({ cancelled: true, saved: 0 });
+    expect(env.calls).toHaveLength(0);
+  });
   it('chunks imports to respect D1 bound-parameter limits', async () => {
     const env = database();
     const ideas = Array.from({ length: 25 }, (_, index) => ({ ...sampleIdea, id: `00000000-0000-4000-8000-${String(index).padStart(12, '0')}` }));

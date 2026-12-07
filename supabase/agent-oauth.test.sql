@@ -1,4 +1,4 @@
--- Scratch database only; fixtures roll back. Requires agents.sql and agent-oauth.sql.
+-- Scratch database only; fixtures roll back. Requires the agent, OAuth, limits, and inbox migrations.
 begin;
 insert into auth.users(id) values ('10000000-0000-4000-8000-000000000001'),('20000000-0000-4000-8000-000000000002') on conflict do nothing;
 set local role authenticated;
@@ -52,8 +52,10 @@ end $$;
 select * from public.exchange_agent_oauth_code(:'client',:'code','http://127.0.0.1:9999/callback',repeat('a',64),'https://iq.example/api/mcp') \gset first_
 select set_config('test.access',:'first_access_token',true),set_config('test.refresh',:'first_refresh_token',true) \gset
 do $$ begin
- if (select count(*) from public.read_connector_ideas(current_setting('test.access'),'https://iq.example/api/mcp'))<>2 then raise exception 'Suffix or account isolation failed'; end if;
- if exists(select 1 from public.read_connector_ideas(current_setting('test.access'),'https://iq.example/api/mcp') where text not like 'shared%') then raise exception 'Other owner or reviewed card leaked'; end if;
+ if (select count(*) from public.read_connector_ideas(current_setting('test.access'),'https://iq.example/api/mcp'))<>5 then raise exception 'All-note access or account isolation failed'; end if;
+ if exists(select 1 from public.read_connector_ideas(current_setting('test.access'),'https://iq.example/api/mcp') where text = 'Bob private AI') then raise exception 'Other owner leaked'; end if;
+ perform public.agent_inbox(current_setting('test.access'), 'https://iq.example/api/mcp', 'acknowledge',
+   public.agent_inbox(current_setting('test.access'), 'https://iq.example/api/mcp', 'list')->>'through');
  if exists(select 1 from public.exchange_agent_oauth_code(current_setting('test.client'),current_setting('test.code'),'http://127.0.0.1:9999/callback',repeat('a',64),'https://iq.example/api/mcp')) then raise exception 'Code replay accepted'; end if;
  begin
   perform * from public.read_connector_ideas(current_setting('test.access'),'https://wrong.example');
@@ -65,7 +67,7 @@ select set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000001'
 update public.ideas set text='suffix removed' where text='shared AI';
 set local role service_role;
 do $$ begin
- if (select count(*) from public.read_connector_ideas(current_setting('test.access'),'https://iq.example/api/mcp'))<>1 then raise exception 'Removing suffix failed'; end if;
+ if (select count(*) from public.read_connector_ideas(current_setting('test.access'),'https://iq.example/api/mcp'))<>5 then raise exception 'Editing a suffix changed visibility'; end if;
 end $$;
 -- Expired access cannot be used, but a valid refresh can renew it.
 reset role;
@@ -80,7 +82,8 @@ end $$;
 select * from public.refresh_agent_oauth_token(:'client',:'first_refresh_token','https://iq.example/api/mcp') \gset rotated_
 select set_config('test.rotated',:'rotated_access_token',true) \gset
 do $$ begin
- if (select count(*) from public.read_connector_ideas(current_setting('test.rotated'),'https://iq.example/api/mcp'))<>1 then raise exception 'Refresh failed'; end if;
+ if (select count(*) from public.read_connector_ideas(current_setting('test.rotated'),'https://iq.example/api/mcp'))<>5 then raise exception 'Refresh failed'; end if;
+ if (public.agent_inbox(current_setting('test.rotated'), 'https://iq.example/api/mcp')->>'new_count')::integer <> 0 then raise exception 'Refresh lost the reading bookmark'; end if;
  -- Reusing the first refresh revokes the entire connection.
  if exists(select 1 from public.refresh_agent_oauth_token(current_setting('test.client'),current_setting('test.refresh'),'https://iq.example/api/mcp')) then raise exception 'Refresh replay accepted'; end if;
  begin

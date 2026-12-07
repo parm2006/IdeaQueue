@@ -53,7 +53,7 @@ export function ConnectAgent() {
     {request.value && <>
       <p><strong>{name || 'Your agent'}</strong> is requesting access to <strong>{user?.email || 'your IQ account'}</strong>.</p>
       <p>The client name is supplied by the requesting app. Approve only if you started this connection and recognize its return address.</p>
-      <p>Allow reading your queued cards ending with the separate word AI or agent (any capitalization) and their context. Cards without that ending and reviewed cards stay hidden. You do not need to approve cards individually. This connection cannot edit, delete, or review cards, and has no database access.</p>
+      <p>Allow reading all your queued and reviewed notes and their context, without special endings. Your agent can check a new-note count without reading contents and save its reading bookmark after reading. This connection cannot edit, delete, or review notes, and has no database access. It does not run a background service.</p>
       <p>You can disconnect it in Settings. Information already received by the agent remains subject to its provider’s policy.</p>
       <p>Return to <code className="connector-return">{request.value.redirectUri}</code></p>
       <div className="shortcut-actions"><button className="secondary-button" disabled={busy || !name} onClick={() => finish({ error: 'access_denied' })}>Deny</button><button className="button" disabled={busy || !name || !user || !!error} onClick={() => void run(async () => {

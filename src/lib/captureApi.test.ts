@@ -58,6 +58,18 @@ describe('Shortcut capture authorization', () => {
   });
 });
 describe('Shortcut capture validation', () => {
+  it('discards a final cancel word without contacting storage', async () => {
+    for (const text of ['cancel', 'An idea CANCEL', '  A thought\tCaNcEl \n', 'cancel\u00a0']) {
+      const result = await call(request({ text }));
+      expect(result.status).toBe(200);
+      expect(result.body).toEqual({ cancelled: true, saved: 0 });
+      expect(result.rpc).not.toHaveBeenCalled();
+    }
+    for (const text of ['cancel this', 'uncancel', 'a thought cancel.', 'cancelation']) {
+      expect((await call(request({ text }))).status).toBe(201);
+    }
+    expect((await call(request({ text: 'cancel' }, { headers: {} }))).status).toBe(401);
+  });
   it('returns 507 without a success receipt when storage is full or read-only', async () => {
     for (const code of ['53100', '25006']) {
       const result = await call(request(), vi.fn().mockResolvedValue({ data: null, error: { code, message: 'private database details' } }));

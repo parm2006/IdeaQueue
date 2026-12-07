@@ -88,8 +88,7 @@ begin
   update ideaqueue_private.oauth_clients c set last_used_at=pg_catalog.now() where c.id=(select t.client_id from ideaqueue_private.agent_tokens t where t.id=token_id);
   update ideaqueue_private.agent_tokens t set last_used_at = pg_catalog.now() where t.id = token_id;
   return query select i.id, i.text, i.context, i.category, i.priority, i.created_at
-    from public.ideas i where i.user_id = owner_id and i.reviewed_at is null
-      and btrim(i.text) ~* '(^|[[:space:]])(ai|agent)[[:space:]]*$'
+    from public.ideas i where i.user_id = owner_id
     order by ((i.created_at at time zone 'UTC')::date - i.priority), i.priority desc, i.created_at, i.id
     limit 100;
 end;

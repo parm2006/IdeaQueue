@@ -70,6 +70,12 @@ The capture JSON accepts only `text` (required), `context`, `category`, `priorit
 
 The API's legacy `color` field remains accepted; the app displays the color associated with the final bucket, including General when a deleted bucket is targeted.
 
+## Connected agents
+
+Connect an agent in Settings to give it access to all your queued and reviewed notes, including context. No AI/agent ending is needed. The agent can check a new-note count without reading contents, read notes when you ask, and advance its own reading bookmark. Notes stay read-only. There is no background service or push message. See [connector setup and migration](docs/agent-connection.md).
+
+End a new web or Shortcut capture with the separate word `cancel` (case insensitive, ignoring trailing whitespace) to discard it. Offline Shortcut entries are discarded on sync; mixed batches still save the other notes. The existing Shortcut’s positive `saved` receipt acknowledges canceled entries so its outbox can clear. See [cancellation details](docs/SHORTCUTS.md#cancel-a-capture).
+
 ## Database maintenance
 
 Open **Settings → Reviewed cleanup → Delete reviewed ideas every hour** to choose your account's retention:
