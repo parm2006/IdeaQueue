@@ -1,8 +1,8 @@
 -- Scratch database only, after setup.sql and note-text-limit.sql. Fixtures roll back.
 begin;
-insert into auth.users(id) values ('2000000-0000-4000-8000-000000000001') on conflict do nothing;
+insert into auth.users(id) values ('10000000-0000-4000-8000-000000000001') on conflict do nothing;
 set local role authenticated;
-select set_config('request.jwt.claim.sub', '2000000-0000-4000-8000-000000000001', true) \gset
+select set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000001', true) \gset
 select token from public.create_shortcut_token('Text limit test') \gset limit_
 select set_config('test.limit_token', :'limit_token', true) \gset
 set local role anon;
