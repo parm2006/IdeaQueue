@@ -16,7 +16,7 @@ export interface ApiEnv { DB: IdeaDatabase }
 const IDEA_COLUMNS = 'id, text, context, category, priority, color, created_at, reviewed_at';
 const UUID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})T([01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?(?:Z|[+-](?:0\d|1[0-4]):[0-5]\d)$/;
-const SINGLE_BODY_LIMIT = 16 * 1024;
+const SINGLE_BODY_LIMIT = 64 * 1024;
 const IMPORT_BODY_LIMIT = 16 * 1024 * 1024;
 const IMPORT_COUNT_LIMIT = 500;
 // D1 permits 100 bound parameters per statement; each row uses eight.
@@ -56,8 +56,8 @@ function priority(value: unknown): number {
 }
 
 function noteText(value: unknown): string {
-  if (typeof value !== 'string' || !value.trim() || value.trim().length > 2000) {
-    throw new ApiError(400, 'Idea text must contain 1–2000 characters.');
+  if (typeof value !== 'string' || !value.trim() || value.trim().length > 10000) {
+    throw new ApiError(400, 'Idea text must contain 1–10000 characters.');
   }
   return value.trim();
 }

@@ -85,7 +85,7 @@ begin
     where t.token_hash = extensions.digest(p_token, 'sha256') and t.revoked_at is null
     for update;
   if owner_id is null then raise exception using errcode = '28000', message = 'Invalid capture token'; end if;
-  if p_text is null or length(btrim(p_text)) not between 1 and 2000
+  if p_text is null or length(btrim(p_text)) not between 1 and 10000
     or p_context is null or length(btrim(p_context)) > 4000
     or p_priority is null or p_priority not between 1 and 10
     or p_color is null or p_color not in ('yellow','pink','green','blue','purple') then

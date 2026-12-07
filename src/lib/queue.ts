@@ -139,7 +139,7 @@ export function createIdea(input: {
   const category = input.category ?? inferCategory(text);
   const priority = input.priority ?? 5;
   const color = input.color ?? 'yellow';
-  if (!text || text.length > 2000) throw new Error('Idea text must contain 1–2000 characters.');
+  if (!text || text.length > 10000) throw new Error('Idea text must contain 1–10000 characters.');
   if (context.length > 4000) throw new Error('Context must contain at most 4000 characters.');
   if (!Number.isInteger(priority) || priority < 1 || priority > 10) throw new Error('Priority must be an integer from 1 to 10.');
   if (!categories.includes(category)) throw new Error('Choose a valid category.');

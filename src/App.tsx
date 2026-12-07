@@ -161,7 +161,7 @@ function IdeaEditor({ idea, busy, buckets, onSave, onReview }: { buckets: Catego
     recognition.current?.cancel(); setVoiceError('');
     try {
       recognition.current = startDictation({
-        onFinal: words => setText(t => `${t} ${words}`.trim().slice(0, 2000)),
+        onFinal: words => setText(t => `${t} ${words}`.trim().slice(0, 10000)),
         onInterim: setInterimText, onStatus: setVoiceStatus, onError: setVoiceError,
       });
     } catch (error) { setVoiceError(error instanceof Error ? error.message : 'Voice capture could not start.'); }
@@ -174,7 +174,7 @@ function IdeaEditor({ idea, busy, buckets, onSave, onReview }: { buckets: Catego
   };
   return <form className="idea-editor" onSubmit={submit} onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.currentTarget.requestSubmit(); } }}>
     <h2>{idea ? 'Edit idea' : 'Add idea'}</h2>
-    <div className={`editor-paper note-${bucketColors[selectedCategory]}`}><textarea autoFocus aria-label="Idea text" placeholder="Start with a thought..." maxLength={2000} value={text} onChange={e => setText(e.target.value)} required rows={4}/><div className="paper-tools"><span>{text.length}/2000</span><button type="button" className={`voice-button ${listening ? 'listening' : ''}`} onClick={dictate} disabled={!speechSupported || voiceStatus === 'stopping'} title={speechSupported ? 'Transcribes with your browser’s speech service' : 'Voice capture is unavailable in this browser'}><Mic size={15}/>{listening ? 'Stop recording' : speechSupported ? 'Start recording' : 'Voice unavailable'}</button></div></div>
+    <div className={`editor-paper note-${bucketColors[selectedCategory]}`}><textarea autoFocus aria-label="Idea text" placeholder="Start with a thought..." maxLength={10000} value={text} onChange={e => setText(e.target.value)} required rows={4}/><div className="paper-tools"><span>{text.length}/10000</span><button type="button" className={`voice-button ${listening ? 'listening' : ''}`} onClick={dictate} disabled={!speechSupported || voiceStatus === 'stopping'} title={speechSupported ? 'Transcribes with your browser’s speech service' : 'Voice capture is unavailable in this browser'}><Mic size={15}/>{listening ? 'Stop recording' : speechSupported ? 'Start recording' : 'Voice unavailable'}</button></div></div>
     {listening && <div className="dictation-feedback" role="status"><span className="recording-dot"/><div><strong>{voiceStatus === 'starting' ? 'Allow microphone access to begin.' : voiceStatus === 'stopping' ? 'Finishing your transcript...' : 'Listening... speak naturally.'}</strong>{interimText && <p>{interimText}</p>}</div></div>}
     {!speechSupported && <p className="voice-support">Voice capture is unavailable in this browser. Try a browser with speech recognition, or use your keyboard’s dictation.</p>}
     {voiceError && <div className="dialog-error" role="alert">{voiceError}</div>}

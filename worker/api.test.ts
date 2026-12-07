@@ -96,7 +96,7 @@ describe('hosted API boundary', () => {
 
   it('rejects oversized capture bodies before writing', async () => {
     const env = database();
-    const response = await handleApi(request('/api/ideas', 'POST', { text: 'x'.repeat(17_000) }), env);
+    const response = await handleApi(request('/api/ideas', 'POST', { text: 'x'.repeat(65_537) }), env);
     expect(response?.status).toBe(413);
     expect(env.calls).toHaveLength(0);
   });

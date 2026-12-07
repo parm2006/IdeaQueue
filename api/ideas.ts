@@ -67,8 +67,8 @@ export function validateCapture(value: unknown): CaptureInput {
   if (Object.keys(row).some(key => !['text', 'context', 'category', 'priority', 'color'].includes(key))) {
     throw new CaptureError(400, 'Only text, context, category, priority and color are accepted.');
   }
-  if (typeof row.text !== 'string' || !row.text.trim() || row.text.trim().length > 2000) {
-    throw new CaptureError(400, 'Idea text must contain 1–2000 characters.');
+  if (typeof row.text !== 'string' || !row.text.trim() || row.text.trim().length > 10000) {
+    throw new CaptureError(400, 'Idea text must contain 1–10000 characters.');
   }
   if (row.context !== undefined && (typeof row.context !== 'string' || row.context.trim().length > 4000)) {
     throw new CaptureError(400, 'Context must contain at most 4000 characters.');
@@ -97,7 +97,7 @@ export async function handleCapture(request: CaptureRequest, response: CaptureRe
       throw new CaptureError(405, 'Only POST is supported.');
     }
     const token = authorizeCapture(request);
-    const input = validateCapture(parseJsonBody(request));
+    const input = validateCapture(parseJsonBody(request, 64 * 1024));
     if (!config.url || !config.publicKey) throw new CaptureError(503, 'Capture is not configured yet.');
     if (isCancelledCapture(input.text)) {
       response.status(200).json({ cancelled: true, saved: 0 });

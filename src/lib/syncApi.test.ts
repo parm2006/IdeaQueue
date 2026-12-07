@@ -22,6 +22,16 @@ async function call(req: CaptureRequest, rpc: CaptureRpc = vi.fn().mockResolvedV
 }
 
 describe('Shortcut offline outbox sync', () => {
+  it('accepts notes up to 10,000 characters in one outbox request and rejects 10,001 before any writes', async () => {
+    const longNote = JSON.stringify({ text: 'x'.repeat(10000) });
+    const result = await call(request({ outbox: `${longNote}\n${note}` }));
+    expect(result.status).toBe(201);
+    expect(result.body).toEqual({ saved: 2 });
+    expect(result.rpc).toHaveBeenCalledTimes(2);
+    const invalid = await call(request({ outbox: `${note}\n${JSON.stringify({ text: 'x'.repeat(10001) })}` }));
+    expect(invalid.status).toBe(400);
+    expect(invalid.rpc).not.toHaveBeenCalled();
+  });
   it('acknowledges mixed and all-canceled outboxes so the installed Shortcut can clear them', async () => {
     const canceled = JSON.stringify({ text: 'A thought CaNcEl \n' });
     const mixed = await call(request({ outbox: `${canceled}\n${note}` }));

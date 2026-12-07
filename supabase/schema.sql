@@ -2,7 +2,7 @@
 create table if not exists public.ideas (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
-  text text not null check (length(btrim(text)) between 1 and 2000),
+  text text not null check (length(btrim(text)) between 1 and 10000),
   context text not null default '' check (length(context) <= 4000),
   category text not null default 'General' check (category in ('General','Projects','Computer science','Mathematics','Reading','Personal')),
   priority integer not null default 5 check (priority between 1 and 10),

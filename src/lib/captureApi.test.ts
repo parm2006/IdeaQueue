@@ -58,6 +58,13 @@ describe('Shortcut capture authorization', () => {
   });
 });
 describe('Shortcut capture validation', () => {
+  it('accepts 10,000 characters, including UTF-8 text larger than 16 KiB', async () => {
+    for (const text of ['x'.repeat(10000), '界'.repeat(10000)]) {
+      const result = await call(request({ text }));
+      expect(result.status).toBe(201);
+      expect(result.rpc).toHaveBeenCalledWith(token, expect.objectContaining({ text }));
+    }
+  });
   it('discards a final cancel word without contacting storage', async () => {
     for (const text of ['cancel', 'An idea CANCEL', '  A thought\tCaNcEl \n', 'cancel\u00a0']) {
       const result = await call(request({ text }));
@@ -86,7 +93,7 @@ describe('Shortcut capture validation', () => {
     expect(validateCapture({ text: 'Calculus', category: 'Personal', priority: 10, color: 'pink' }).category).toBe('Personal');
   });
   it('rejects malformed fields and out-of-range values without a database write', async () => {
-    for (const body of [null, [], { text: '' }, { text: 'a'.repeat(2001) }, { text: 'hello', context: 3 },
+    for (const body of [null, [], { text: '' }, { text: 'a'.repeat(10001) }, { text: 'hello', context: 3 },
       { text: 'hello', context: 'a'.repeat(4001) }, { text: 'hello', category: 'nope' },
       { text: 'hello', priority: null }, { text: 'hello', priority: 0 }, { text: 'hello', priority: 11 }, { text: 'hello', priority: 1.5 },
       { text: 'hello', color: 'orange' }]) {
@@ -96,7 +103,7 @@ describe('Shortcut capture validation', () => {
     }
   });
   it('rejects oversize bodies, incorrect content types and invalid JSON', async () => {
-    expect((await call(request(' '.repeat(17000)))).status).toBe(413);
+    expect((await call(request(' '.repeat(65537)))).status).toBe(413);
     expect((await call(request('{'))).status).toBe(400);
     const result = await call(request({}, { headers: { authorization: `Bearer ${token}`, 'content-type': 'text/plain' } }));
     expect(result.status).toBe(415);
