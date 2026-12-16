@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronsUp } from 'lucide-react';
 import type { BucketColor } from '../lib/queue';
+import { createNotebookWheel } from './notebookWheel';
 import './IdeaNotebook.css';
 
 export function IdeaNotebook({ index, count, nextColors, disabled, onPageChange, children }: {
@@ -10,6 +11,7 @@ export function IdeaNotebook({ index, count, nextColors, disabled, onPageChange,
   const [leaving, setLeaving] = useState<{ content: ReactNode; direction: string } | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const lockedUntil = useRef(0);
+  const [handleWheel] = useState(createNotebookWheel);
 
   function turn(next: number) {
     const page = (next + count) % count;
@@ -25,8 +27,6 @@ export function IdeaNotebook({ index, count, nextColors, disabled, onPageChange,
   useEffect(() => {
     const node = viewport.current;
     if (!node) return;
-    let wheelDistance = 0;
-    let lastWheel = 0;
     let touch: { x: number; y: number; scrolling: boolean } | null = null;
     const canTurn = () => !disabled && count > 1;
     const canScrollNote = (step: number) => {
@@ -34,15 +34,7 @@ export function IdeaNotebook({ index, count, nextColors, disabled, onPageChange,
       return !!note && (step > 0 ? note.scrollTop + note.clientHeight < note.scrollHeight - 2 : note.scrollTop > 2);
     };
     const wheel = (event: WheelEvent) => {
-      if (event.ctrlKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
-      const step = Math.sign(event.deltaY);
-      if (!step || canScrollNote(step) || !canTurn()) return;
-      event.preventDefault();
-      if (Date.now() < lockedUntil.current) return;
-      if (Date.now() - lastWheel > 180 || Math.sign(wheelDistance) !== step) wheelDistance = 0;
-      lastWheel = Date.now();
-      wheelDistance += event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? node.clientHeight : 1);
-      if (Math.abs(wheelDistance) >= 45) { wheelDistance = 0; turn(index + step); }
+      if (canTurn()) handleWheel(event, canScrollNote, step => turn(index + step));
     };
     const touchStart = (event: TouchEvent) => {
       touch = event.touches.length === 1 ? { x: event.touches[0].clientX, y: event.touches[0].clientY, scrolling: false } : null;
@@ -58,7 +50,10 @@ export function IdeaNotebook({ index, count, nextColors, disabled, onPageChange,
       if (touch && !touch.scrolling && event.changedTouches.length) {
         const dy = touch.y - event.changedTouches[0].clientY;
         const dx = touch.x - event.changedTouches[0].clientX;
-        if (Math.abs(dy) >= 45 && Math.abs(dy) > Math.abs(dx) * 1.3) turn(index + Math.sign(dy));
+        if (canTurn() && Math.abs(dy) >= 45 && Math.abs(dy) > Math.abs(dx) * 1.3) {
+          if (event.cancelable) event.preventDefault();
+          turn(index + Math.sign(dy));
+        }
       }
       touch = null;
     };
@@ -74,7 +69,7 @@ export function IdeaNotebook({ index, count, nextColors, disabled, onPageChange,
     node.addEventListener('wheel', wheel, { passive: false });
     node.addEventListener('touchstart', touchStart, { passive: true });
     node.addEventListener('touchmove', touchMove, { passive: false });
-    node.addEventListener('touchend', touchEnd);
+    node.addEventListener('touchend', touchEnd, { passive: false });
     node.addEventListener('touchcancel', touchCancel);
     return () => {
       window.removeEventListener('keydown', keyDown);
