@@ -1,77 +1,85 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createNotebookWheel } from './notebookWheel';
 
-afterEach(() => { vi.unstubAllGlobals(); });
-
 function notebook() {
-  let callback: FrameRequestCallback | undefined;
-  vi.stubGlobal('requestAnimationFrame', (fn: FrameRequestCallback) => {
-    callback = fn;
-    return 1;
-  });
-  vi.stubGlobal('cancelAnimationFrame', () => { callback = undefined; });
-  const frame = () => {
-    const next = callback;
-    callback = undefined;
-    next?.(0);
-  };
-  const gesture = createNotebookWheel();
+  const handle = createNotebookWheel();
   const turn = vi.fn();
-  const wheel = (deltaY: number, canScroll = false, deltaX = 0, ctrlKey = false) => {
+  let timeStamp = 0;
+  function wheel(deltaY: number, options: {
+    gap?: number; canScroll?: boolean; momentum?: boolean; deltaX?: number; ctrlKey?: boolean;
+  } = {}) {
+    const { gap = 8, canScroll = false, momentum, deltaX = 0, ctrlKey = false } = options;
+    timeStamp += gap;
     const preventDefault = vi.fn();
-    gesture.handle({ deltaY, deltaX, ctrlKey, preventDefault }, () => canScroll, turn);
+    handle({ timeStamp, deltaY, deltaX, ctrlKey, momentum, preventDefault }, () => canScroll, turn);
     return preventDefault;
-  };
-  return { frame, wheel, turn };
+  }
+  return { wheel, turn };
 }
 
 describe('notebook wheel gestures', () => {
-  it('turns immediately and only once while every frame has input', () => {
-    const { frame, wheel, turn } = notebook();
-    wheel(0.1);
-    expect(turn.mock.calls).toEqual([[1]]);
-    for (let i = 0; i < 120; i++) {
-      frame();
-      wheel(1000);
-      wheel(1);
-    }
-    expect(wheel(0.1, true)).toHaveBeenCalledOnce();
-    expect(turn.mock.calls).toEqual([[1]]);
-  });
-
-  it('accepts a new gesture after exactly one frame with no input', () => {
-    const { frame, wheel, turn } = notebook();
+  it('ignores flagged momentum and immediately accepts even a tiny new swipe', () => {
+    const { wheel, turn } = notebook();
     wheel(1);
-    frame(); // frame containing the first scroll
-    frame(); // one empty frame
-    wheel(1);
+    expect(wheel(90, { momentum: true, canScroll: true })).toHaveBeenCalledOnce();
+    wheel(25, { momentum: true, gap: 300 });
+    expect(turn.mock.calls).toEqual([[1]]);
+    wheel(0.1, { momentum: false, gap: 1 });
     expect(turn.mock.calls).toEqual([[1], [1]]);
   });
 
-  it('resets immediately on a zero reading, even within a frame', () => {
+  it('keeps dropped frames, zeros and a stray spike in the same unmarked flick', () => {
     const { wheel, turn } = notebook();
-    wheel(20);
-    wheel(0);
-    wheel(-0.1);
-    expect(turn.mock.calls).toEqual([[1], [-1]]);
+    for (const delta of [0.1, 5, 22, 100, 82, 50, 30, 0, 25, 26, 70, 17, 10, 6, 3, 2, 1]) {
+      wheel(delta, { gap: 34 });
+    }
+    wheel(1, { gap: 95 });
+    expect(turn.mock.calls).toEqual([[1]]);
   });
 
-  it('requires another gesture after scrolling to the edge of a long note', () => {
-    const { frame, wheel, turn } = notebook();
-    expect(wheel(90, true)).not.toHaveBeenCalled();
-    frame();
-    expect(wheel(70)).toHaveBeenCalledOnce();
+  it('detects a fresh same-direction swipe during the decaying tail', () => {
+    const { wheel, turn } = notebook();
+    for (const delta of [4, 28, 90, 63, 29, 15, 6, 2, 5, 13]) wheel(delta);
+    expect(turn.mock.calls).toEqual([[1], [1]]);
+    for (const delta of [50, 100, 15, 5, 2]) wheel(delta);
+    expect(turn.mock.calls).toEqual([[1], [1]]);
+  });
+
+  it('allows an immediate reversal, repeated wheel ticks and a tiny scroll after rest', () => {
+    const { wheel, turn } = notebook();
+    wheel(100);
+    wheel(-1);
+    expect(turn.mock.calls).toEqual([[1], [-1]]);
+    wheel(-100);
+    wheel(-100, { gap: 70 });
+    wheel(-0.1, { gap: 220 });
+    expect(turn.mock.calls).toEqual([[1], [-1], [-1], [-1]]);
+  });
+
+  it('keeps long-note scrolling and its momentum on the original card', () => {
+    const { wheel, turn } = notebook();
+    expect(wheel(90, { canScroll: true })).not.toHaveBeenCalled();
+    expect(wheel(70, { canScroll: true, momentum: true })).not.toHaveBeenCalled();
+    expect(wheel(50, { momentum: true })).toHaveBeenCalledOnce();
     expect(turn).not.toHaveBeenCalled();
-    frame();
-    frame();
-    wheel(1);
+    wheel(5);
+    expect(turn.mock.calls).toEqual([[1]]);
+  });
+
+  it('keeps unmarked momentum on a long note after reaching its edge', () => {
+    const { wheel, turn } = notebook();
+    expect(wheel(80, { canScroll: true })).not.toHaveBeenCalled();
+    for (const delta of [40, 25, 10, 3]) expect(wheel(delta, { gap: 40 })).toHaveBeenCalledOnce();
+    expect(turn).not.toHaveBeenCalled();
+    wheel(9);
+    wheel(20);
     expect(turn.mock.calls).toEqual([[1]]);
   });
 
   it('leaves pinch zoom and horizontal scrolling alone', () => {
     const { wheel, turn } = notebook();
-    expect(wheel(10, false, 0, true)).not.toHaveBeenCalled();
-    expect(wheel(1, false, 4)).not.toHaveBeenCalled();
+    expect(wheel(10, { ctrlKey: true })).not.toHaveBeenCalled();
+    expect(wheel(1, { deltaX: 4 })).not.toHaveBeenCalled();
     expect(turn).not.toHaveBeenCalled();
     wheel(-1);
     expect(turn.mock.calls).toEqual([[-1]]);

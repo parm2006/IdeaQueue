@@ -12,7 +12,7 @@ export function IdeaNotebook({ index, count, nextColors, disabled, onPageChange,
   const timer = useRef<number | undefined>(undefined);
   const currentPage = useRef(index);
   const touchStartPoint = useRef<{ x: number; y: number; scrolling: boolean } | null>(null);
-  const [wheelGesture] = useState(createNotebookWheel);
+  const [handleWheel] = useState(createNotebookWheel);
 
   function turn(step: number | 'home') {
     if (disabled || count < 2) return;
@@ -26,10 +26,7 @@ export function IdeaNotebook({ index, count, nextColors, disabled, onPageChange,
     timer.current = window.setTimeout(() => setLeaving(null), 180);
   }
 
-  useEffect(() => () => {
-    window.clearTimeout(timer.current);
-    wheelGesture.reset();
-  }, [wheelGesture]);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
   useLayoutEffect(() => {
     currentPage.current = index;
     const node = viewport.current;
@@ -40,7 +37,7 @@ export function IdeaNotebook({ index, count, nextColors, disabled, onPageChange,
       return !!note && (step > 0 ? note.scrollTop + note.clientHeight < note.scrollHeight - 2 : note.scrollTop > 2);
     };
     const wheel = (event: WheelEvent) => {
-      if (canTurn()) wheelGesture.handle(event, canScrollNote, turn);
+      if (canTurn()) handleWheel(event, canScrollNote, turn);
     };
     const touchStart = (event: TouchEvent) => {
       touchStartPoint.current = event.touches.length === 1 ? { x: event.touches[0].clientX, y: event.touches[0].clientY, scrolling: false } : null;
