@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createIdea, DAY_MS, effectiveDate, effectiveDay, effectivePriority, inferCategory, orderIdeas, PriorityQueue, seedIdeas, type Category, type Idea, type NoteColor } from './queue';
+import { createIdea, DAY_MS, effectiveDate, effectiveDay, effectivePriority, inferCategory, latestPop, orderIdeas, PriorityQueue, seedIdeas, type Category, type Idea, type NoteColor } from './queue';
 
 const NOW = Date.parse('2026-10-08T12:00:00Z');
 const UTC_MIDNIGHT = Date.parse('2026-10-08T00:00:00Z');
@@ -7,6 +7,31 @@ const HOUR = 60 * 60 * 1000;
 function idea(id: string, priority: number, ageHours = 0): Idea {
   return { id, priority, text: id, context: '', category: 'General', color: 'yellow', created_at: new Date(NOW - ageHours * HOUR).toISOString(), reviewed_at: null };
 }
+
+describe('undo pop', () => {
+  const first = { ...idea('first', 4), reviewed_at: '2026-10-08T10:00:00Z' };
+  const last = { ...idea('last', 2), reviewed_at: '2026-10-08T11:00:00Z' };
+
+  it('undoes in reverse pop order and keeps the latest entry available for retry', () => {
+    const history = [first, last];
+    const edited = { ...last, text: 'Updated after review' };
+    expect(latestPop(history, [first, edited])).toBe(edited);
+    expect(history).toHaveLength(2);
+    history.pop();
+    expect(latestPop(history, [first])).toBe(first);
+  });
+
+  it('skips cleared ideas and newer reviews of the same idea', () => {
+    const history = [first, last];
+    expect(latestPop(history, [{ ...last, reviewed_at: '2026-10-08T11:30:00Z' }])).toBeUndefined();
+    expect(history).toHaveLength(0);
+  });
+
+  it('never restores unrelated reviewed ideas', () => {
+    expect(latestPop([], [last])).toBeUndefined();
+    expect(latestPop([first, last], [first])).toBe(first);
+  });
+});
 
 describe('priority aging', () => {
   it('adds a point at UTC midnight rather than after 24 elapsed hours', () => {

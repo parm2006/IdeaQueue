@@ -19,6 +19,8 @@ The live app is configured for Google sign-in and Supabase storage. The setup in
 
 The notebook supports up/down arrow keys and Page Up/Page Down, with no on-screen previous/next buttons. Navigation loops from the last idea to the first and from the first to the last. Arrow keys work anywhere on the Queue screen except while editing or using a dialog. **Back to top** or Home returns to the highest priority; reopening Queue or changing buckets starts there too. Browsing makes no database writes. Long notes scroll within their page before another gesture turns the page. Page-turn animations respect reduced-motion preferences.
 
+Press **Ctrl+Z** (**⌘Z** on Mac) to undo a pop and return to that card. Repeat to undo earlier pops in reverse order. Undo history lasts until you reload the tab or switch accounts. Cards cleared from Reviewed can no longer be restored.
+
 Buckets use color dots: General is yellow, Projects pink, Computer science blue, Mathematics purple, Reading peach, and Personal green. Notes, capture previews, reviewed notes, and upcoming page edges use the same bucket colors. Existing stored color fields remain compatible with exports and the capture API; display colors are derived from the bucket.
 
 Right-click a bucket (or press Shift+F10 on its button) and choose **Delete bucket…**. On a phone, use **Settings → Buckets**. After confirmation, its queued and reviewed notes move to General; priority, capture times, and review times stay intact. Deletion applies only to the signed-in account and syncs across devices. Later captures/imports targeting a deleted bucket go to General. General remains available as the fallback bucket.

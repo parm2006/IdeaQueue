@@ -95,7 +95,7 @@ export function useIdeas() {
 
   const save = async (idea: Idea, editing = false) => {
     const owner = requireUser();
-    if (!editing && !ideas.some(current => current.id === idea.id) && isCancelledCapture(idea.text)) return false;
+    if (!editing && !ideas.some(current => current.id === idea.id) && isCancelledCapture(idea.text)) return;
     const epoch = workspaceEpoch.current;
     let result: Idea;
     if (hosted) result = (await workspaceApi<{ idea: Idea }>('ideas', idea, 'PUT')).idea;
@@ -116,7 +116,27 @@ export function useIdeas() {
     }
     checkEpoch(epoch);
     setIdeas(current => current.some(i => i.id === result.id) ? current.map(i => i.id === result.id ? result : i) : [...current, result]);
-    return true;
+    return result;
+  };
+
+  const undoPop = async (idea: Idea) => {
+    requireUser();
+    if (!idea.reviewed_at) throw new Error('This idea is already in the queue.');
+    if (hosted) return save({ ...idea, reviewed_at: null }, true);
+    if (!supabase) throw new Error('Cloud storage is unavailable.');
+    const epoch = workspaceEpoch.current;
+    // Undo only this review. Preserve edits and any newer pop from another device.
+    const { data, error } = await supabase.from('ideas').update({ reviewed_at: null })
+      .eq('id', idea.id).eq('reviewed_at', idea.reviewed_at).select(columns).maybeSingle();
+    checkEpoch(epoch);
+    if (error) throw error;
+    if (!data) {
+      await refresh();
+      throw new Error('This idea changed or was cleared from Reviewed. The queue has been refreshed.');
+    }
+    const restored = data as Idea;
+    setIdeas(current => current.map(i => i.id === restored.id ? restored : i));
+    return restored;
   };
 
   const setReviewedCleanup = async (enabled: boolean) => {
@@ -180,6 +200,6 @@ export function useIdeas() {
     }
   };
 
-  return { ideas, user, loading, ready, error, refresh, save, pop, importNotes, hosted, hourlyCleanup, setReviewedCleanup,
+  return { ideas, user, loading, ready, error, refresh, save, pop, undoPop, importNotes, hosted, hourlyCleanup, setReviewedCleanup,
     buckets: categories.filter(category => !deletedBuckets.includes(category)), deleteBucket };
 }

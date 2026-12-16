@@ -13,6 +13,16 @@ export interface Idea {
   reviewed_at: string | null;
 }
 
+/** Discard cleared or manually restored pops. Keep the matching entry until undo succeeds. */
+export function latestPop(history: Pick<Idea, 'id' | 'reviewed_at'>[], reviewed: Idea[]) {
+  while (history.length) {
+    const last = history[history.length - 1];
+    const idea = reviewed.find(i => i.id === last.id && i.reviewed_at === last.reviewed_at);
+    if (idea) return idea;
+    history.pop();
+  }
+}
+
 export const categories: Category[] = ['General', 'Projects', 'Computer science', 'Mathematics', 'Reading', 'Personal'];
 export const colors: NoteColor[] = ['yellow', 'pink', 'green', 'blue', 'purple'];
 export const bucketColors: Record<Category, BucketColor> = {

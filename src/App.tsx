@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ArrowDownToLine, ArrowUpRight, Box, Check, Cloud, Download, HelpCircle, LoaderCircle, LogOut, Mic, MoreHorizontal, Plus, RefreshCw, Settings2, Smartphone, StickyNote, Upload, X } from 'lucide-react';
-import { availableCategory, bucketColors, createIdea, effectivePriority, inferCategory, orderIdeas, type Category, type Idea } from './lib/queue';
+import { availableCategory, bucketColors, createIdea, effectivePriority, inferCategory, latestPop, orderIdeas, type Category, type Idea } from './lib/queue';
 import { useIdeas } from './lib/useIdeas';
 import { exportIdeas, readLocal, validateImport } from './lib/storage';
 import { supabase, signInWithGoogle } from './lib/supabase';
@@ -37,6 +37,8 @@ export default function App() {
   const [actionError, setActionError] = useState('');
   const [clock, setClock] = useState(Date.now);
   const [browsedId, setBrowsedId] = useState<string | null>(null);
+  const popHistory = useRef<Pick<Idea, 'id' | 'reviewed_at'>[]>([]);
+  const pendingPop = useRef<{ undo: boolean } | null>(null);
   const [bucketMenu, setBucketMenu] = useState<{ category: Category; x: number; y: number } | null>(null);
   const importRef = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -55,10 +57,33 @@ export default function App() {
   useEffect(() => { if (!toast) return; const timer = setTimeout(() => setToast(''), 5000); return () => clearTimeout(timer); }, [toast]);
   useEffect(() => { if (modal) { dialogRef.current?.showModal(); setActionError(''); } else dialogRef.current?.close(); }, [modal]);
   useEffect(() => {
-    const keyboard = (e: KeyboardEvent) => { if (e.key.toLowerCase() === 'k' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); if (store.ready && !busy && !modal) setModal('new'); } };
+    const keyboard = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || !(e.metaKey || e.ctrlKey)) return;
+      if (e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        if (store.ready && !busy && !modal) setModal('new');
+        return;
+      }
+      if (e.key.toLowerCase() !== 'z' || e.shiftKey || e.altKey || e.repeat || modal) return;
+      if (e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.closest('input, textarea, select'))) return;
+      if (pendingPop.current) {
+        e.preventDefault();
+        pendingPop.current.undo = true;
+        return;
+      }
+      if (busy || !store.ready) return;
+      const idea = latestPop(popHistory.current, reviewed);
+      if (!idea) return;
+      e.preventDefault();
+      void run(() => restorePop(idea));
+    };
     window.addEventListener('keydown', keyboard); return () => window.removeEventListener('keydown', keyboard);
-  }, [busy, modal, store.ready]);
-  useEffect(() => { setModal(null); setScreen('queue'); setBucket('all'); setBucketMenu(null); setBrowsedId(null); setActionError(''); setToast(''); }, [store.user?.id]);
+  });
+  useEffect(() => {
+    popHistory.current = [];
+    pendingPop.current = null;
+    setModal(null); setScreen('queue'); setBucket('all'); setBucketMenu(null); setBrowsedId(null); setActionError(''); setToast('');
+  }, [store.user?.id]);
 
   async function run(action: () => Promise<void>) {
     if (busy) return;
@@ -66,17 +91,35 @@ export default function App() {
     try { await action(); } catch (e) { setActionError(e instanceof Error ? e.message : (e as { message?: string })?.message || 'Something went wrong. Please try again.'); }
     finally { setBusy(false); }
   }
+  async function restorePop(idea: Idea) {
+    const restored = await store.undoPop(idea);
+    if (!restored) return;
+    popHistory.current.pop();
+    setScreen('queue');
+    setBucketMenu(null);
+    if (bucket !== 'all' && bucket !== restored.category) setBucket('all');
+    setBrowsedId(restored.id);
+    setToast('Pop undone. Idea back in the queue.');
+  }
+
   const popNext = () => run(async () => {
     if (!focused) return;
     // Remember the card behind this one before removing it changes the ranks.
     const nextId = orderedQueue[pageIndex + 1]?.id ?? null;
-    if (pageIndex === 0) {
-      const popped = await store.pop(bucket === 'all' ? undefined : bucket, focused.id);
-      if (!popped) setToast('The queue is empty.');
-    } else {
-      await store.save({ ...focused, reviewed_at: new Date().toISOString() }, true);
+    const pending = { undo: false };
+    pendingPop.current = pending;
+    try {
+      const popped = pageIndex === 0
+        ? await store.pop(bucket === 'all' ? undefined : bucket, focused.id)
+        : await store.save({ ...focused, reviewed_at: new Date().toISOString() }, true);
+      if (pendingPop.current !== pending) return;
+      if (!popped) { setToast('The queue is empty.'); return; }
+      popHistory.current.push({ id: popped.id, reviewed_at: popped.reviewed_at });
+      setBrowsedId(nextId);
+      if (pending.undo) await restorePop(popped);
+    } finally {
+      pendingPop.current = null;
     }
-    setBrowsedId(nextId);
   });
   const deleteBucket = (category: Category) => {
     setBucketMenu(null);
@@ -138,7 +181,7 @@ export default function App() {
     <dialog ref={dialogRef} className="app-dialog" onCancel={() => setModal(null)} onClick={e => { if (e.target === dialogRef.current) setModal(null); }}><div className="dialog-content"><button className="icon-button dialog-close" aria-label="Close dialog" onClick={() => setModal(null)}><X size={21}/></button>
       {(modal === 'new' || (modal && typeof modal === 'object')) && <IdeaEditor buckets={store.buckets} key={typeof modal === 'object' ? modal.id : modal} idea={typeof modal === 'object' ? modal : undefined} busy={busy || !store.ready} onSave={idea => run(async () => { const saved = await store.save(idea, !!modal && typeof modal === 'object'); setModal(null); setToast(saved ? 'Saved in your queue.' : 'Capture canceled. No note added.'); })} onReview={idea => run(async () => { await store.save({ ...idea, reviewed_at: idea.reviewed_at ? null : new Date().toISOString() }, true); setModal(null); setToast(idea.reviewed_at ? 'Back in your queue.' : 'Saved in Reviewed.'); })}/>}
       {modal === 'settings' && (store.hosted ? <HostedSettings email={store.user?.email} busy={busy} onMoveLocal={() => run(async () => { const count = await store.importNotes(readLocal() ?? []); setToast(`Moved ${count} browser notes online.`); })} onExport={() => exportIdeas(store.ideas)} onImport={() => importRef.current?.click()}/> : <AccountSettings buckets={store.buckets} onDeleteBucket={deleteBucket} email={store.user?.email} busy={busy || !store.ready} hourlyCleanup={store.hourlyCleanup} onCleanupChange={enabled => void run(() => store.setReviewedCleanup(enabled))} onSignOut={() => void run(async () => { const { error } = await supabase!.auth.signOut(); if (error) throw error; })} onExport={() => exportIdeas(store.ideas)} onImport={() => importRef.current?.click()}/>)}
-      {modal === 'help' && <div className="help-content"><h2>How IdeaQueue works</h2><ol><li><strong>Browse the queue.</strong><span>The highest-priority idea appears first. Click a note to advance one page, or scroll up/down to move one page per gesture. Swipes also turn pages. On a keyboard, use ↑ / ↓ or Page Up / Page Down. The last page loops to the first; going back from the first opens the last. Long notes scroll within their page before the next gesture turns it. Back to top or Home returns to the highest priority.</span></li><li><strong>Add and review ideas.</strong><span>Add idea captures a typed or dictated thought. Pop idea moves the displayed note to Reviewed and shows the next note, looping back to the first after the last. Browsing does not mark notes reviewed. Find out searches the displayed note on Google.</span></li><li><strong>Priority and cleanup.</strong><span>Priority grows daily without rewriting notes; starting priority breaks ties between adjusted days. Reviewed notes clear hourly by default. Turn hourly cleanup off in Settings to retain each note for 7 days after review.</span></li></ol>{!store.hosted && <AgentSettings/>}<LegalLinks/><p className="help-tip"><kbd>Ctrl / ⌘ K</kbd> opens Add idea.</p><button className="button" onClick={() => setModal(null)}>Got it <Check size={16}/></button></div>}
+      {modal === 'help' && <div className="help-content"><h2>How IdeaQueue works</h2><ol><li><strong>Browse the queue.</strong><span>The highest-priority idea appears first. Click a note to advance one page, or scroll up/down to move one page per gesture. Swipes also turn pages. On a keyboard, use ↑ / ↓ or Page Up / Page Down. The last page loops to the first; going back from the first opens the last. Long notes scroll within their page before the next gesture turns it. Back to top or Home returns to the highest priority.</span></li><li><strong>Add and review ideas.</strong><span>Add idea captures a typed or dictated thought. Pop idea moves the displayed note to Reviewed and shows the next note, looping back to the first after the last. Press Ctrl+Z (⌘Z on Mac) to undo the last pop in this tab. Browsing does not mark notes reviewed. Find out searches the displayed note on Google.</span></li><li><strong>Priority and cleanup.</strong><span>Priority grows daily without rewriting notes; starting priority breaks ties between adjusted days. Reviewed notes clear hourly by default. Turn hourly cleanup off in Settings to retain each note for 7 days after review.</span></li></ol>{!store.hosted && <AgentSettings/>}<LegalLinks/><p className="help-tip"><kbd>Ctrl / ⌘ K</kbd> opens Add idea.</p><button className="button" onClick={() => setModal(null)}>Got it <Check size={16}/></button></div>}
       {actionError && <div className="dialog-error" role="alert">{actionError}</div>}
     </div></dialog>
     {toast && <div className="toast" role="status"><span><Check size={17}/></span>{toast}<button className="icon-button" aria-label="Dismiss notification" onClick={() => setToast('')}><X size={16}/></button></div>}
