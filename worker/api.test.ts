@@ -126,8 +126,8 @@ describe('hosted API boundary', () => {
     expect(env.calls).toHaveLength(1);
     expect(env.calls[0].operation).toBe('first');
     expect(env.calls[0].sql).toMatch(/UPDATE ideas SET reviewed_at = \? WHERE id = \(\s*SELECT id/);
-    expect(env.calls[0].sql).toContain("ORDER BY date(created_at, '-' || priority || ' days') ASC,");
-    expect(env.calls[0].sql).toContain('priority DESC, created_at ASC, id ASC LIMIT 1');
+    expect(env.calls[0].sql).toContain('WHEN age_score >= 72 THEN 15');
+    expect(env.calls[0].sql).toContain('priority DESC, created_at DESC, id ASC LIMIT 1');
     expect(env.calls[0].values[1]).toBe('Reading');
   });
 
@@ -143,7 +143,7 @@ describe('hosted API boundary', () => {
     const response = await handleApi(request('/api/pop', 'POST', { category: 'Reading', expected_id: sampleIdea.id }, VISITOR), env);
     expect(response?.status).toBe(409);
     expect(env.calls).toHaveLength(1);
-    expect(env.calls[0].sql).toContain('AND id = ?');
+    expect(env.calls[0].sql).toContain('reviewed_at IS NULL AND category = ? AND id = ?');
     expect(env.calls[0].values.slice(1)).toEqual(['Reading', sampleIdea.id]);
   });
 

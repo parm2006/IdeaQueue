@@ -159,19 +159,26 @@ export function useIdeas() {
     await refresh();
   };
 
-  const pop = async (category?: Category, expectedId?: string) => {
+  const pop = async (visible: Idea) => {
     requireUser();
     const epoch = workspaceEpoch.current;
     try {
-      let popped: Idea | undefined;
-      if (hosted) popped = (await workspaceApi<{ idea: Idea | null }>('pop', { category, expected_id: expectedId })).idea ?? undefined;
-      else {
+      let popped: Idea | null;
+      if (hosted) {
+        popped = (await workspaceApi<{ idea: Idea | null }>('pop', { category: visible.category, expected_id: visible.id })).idea;
+      } else {
         if (!supabase) throw new Error('Cloud storage is unavailable.');
-        const { data, error } = await supabase.rpc('pop_idea', { p_category: category ?? null, p_expected_id: expectedId ?? null });
+        // Review the exact visible card, even when the server still has the old ranking function.
+        const { data, error } = await supabase.from('ideas').update({ reviewed_at: new Date().toISOString() })
+          .eq('id', visible.id).eq('category', visible.category).eq('priority', visible.priority)
+          .eq('created_at', visible.created_at).is('reviewed_at', null).select(columns).maybeSingle();
         if (error) throw error;
-        popped = (data as Idea[])?.[0];
+        popped = data as Idea | null;
       }
-      checkEpoch(epoch); await refresh(); return popped;
+      checkEpoch(epoch);
+      if (!popped) throw new Error('Your queue changed. Check the refreshed card and try again.');
+      setIdeas(current => current.map(i => i.id === popped.id ? popped : i));
+      return popped;
     } catch (error) { await refresh(); throw error; }
   };
 

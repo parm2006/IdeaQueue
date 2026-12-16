@@ -29,7 +29,7 @@ The account button shows the Google profile photo supplied by Supabase Auth on d
 
 ## Stack
 
-React 19, TypeScript, and Vite provide the frontend. Supabase Postgres stores notes; Supabase Auth handles Google OAuth and PKCE sessions. Database row-level security separates accounts. A Vercel Node function provides the create-only Shortcuts API. Vitest covers queue ordering, dictation, import validation, and API authorization. The queue uses a binary heap in the browser and matching indexed ordering in Postgres.
+React 19, TypeScript, and Vite provide the frontend. Supabase Postgres stores notes; Supabase Auth handles Google OAuth and PKCE sessions. Database row-level security separates accounts. A Vercel Node function provides the create-only Shortcuts API. Vitest covers queue ordering, dictation, import validation, and API authorization. The browser ranks each queue and Postgres checks that a popped card is still pending.
 
 ## Set up another deployment
 
@@ -51,11 +51,11 @@ npm run build
 
 ## Queue ordering
 
-- Store starting priority once (1–10).
-- `queue day = UTC capture day − starting priority`.
-- Sort oldest adjusted day first, then higher starting priority, earlier capture timestamp, and UUID.
-- Displayed points equal today's UTC day minus queue day. They grow by one daily without database writes.
-- The browser heap and atomic Supabase pop use the same ordering. Viewing a note never reviews it. Stale pops refresh the queue instead of reviewing another note. Restoring a note preserves its original capture date.
+- Starting priority stays between 1 and 10. Displayed points and queue order are calculated from the original capture time, including for existing, imported and restored notes.
+- For exactly 48 hours, a starting 9 shows 9 points and ranks as 14. A starting 10 shows 10 points and ranks as 15. At 48 hours those notes show and rank as 10 and 11 respectively.
+- Normal aging counts UTC calendar days from capture, including the boost period. Gain one point per day up to 10. After reaching 10, gain points at 2, 6, 14, 30 and 62 days, capped at 15.
+- Sort by ranking points, then starting priority, both highest first. Within each tied group alternate newest, oldest, second newest, second oldest and so on. Capture time and ID make the order deterministic.
+- Pop atomically reviews the visible pending card by ID. If that card is stale, the app refreshes the queue. Browsing and recalculating points never change saved notes.
 - Bucket suggestions use note text only. Context is always user-written; dictation adds only the transcript.
 
 ## Mobile and Shortcuts

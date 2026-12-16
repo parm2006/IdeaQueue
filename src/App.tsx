@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ArrowDownToLine, ArrowUpRight, Box, Check, Cloud, Download, HelpCircle, LoaderCircle, LogOut, Mic, MoreHorizontal, Plus, RefreshCw, Settings2, Smartphone, StickyNote, Upload, X } from 'lucide-react';
-import { availableCategory, bucketColors, createIdea, effectivePriority, inferCategory, latestPop, orderIdeas, type Category, type Idea } from './lib/queue';
+import { availableCategory, BOOST_MS, bucketColors, createIdea, DAY_MS, effectivePriority, hasFreshBoost, inferCategory, latestPop, orderIdeas, rankingPriority, type Category, type Idea } from './lib/queue';
 import { useIdeas } from './lib/useIdeas';
 import { exportIdeas, readLocal, validateImport } from './lib/storage';
 import { supabase, signInWithGoogle } from './lib/supabase';
@@ -20,8 +20,10 @@ const categoryIcon = (c: Category) => <span className={`bucket-dot note-${bucket
 const captureTime = (date: string) => new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(date));
 
 function FocusNote({ idea, now, rank, onEdit }: { idea: Idea; now: number; rank: number; onEdit: () => void }) {
+  const points = effectivePriority(idea, now);
+  const boost = hasFreshBoost(idea, now) ? ` · Ranks as ${rankingPriority(idea, now)} for the first 48 hours` : '';
   return <article className={`focus-note note-${bucketColors[idea.category]}`} aria-label={rank === 0 ? 'Upcoming idea' : 'Queued idea'}>
-    <div className="focus-note-top"><span className="note-category">{idea.category}</span><span className="note-page-points" aria-label={`Page ${rank + 1}, ${effectivePriority(idea, now)} priority points`} title={`Starting priority: ${idea.priority}/10`}><span>{rank + 1}</span><span className="note-page-divider" aria-hidden="true">|</span><span>{effectivePriority(idea, now)}<small>pts</small></span></span><button className="icon-button" aria-label="Edit this idea" onClick={onEdit}><MoreHorizontal size={19}/></button></div>
+    <div className="focus-note-top"><span className="note-category">{idea.category}</span><span className="note-page-points" aria-label={`Page ${rank + 1}, ${points} priority points${boost}`} title={`Starting priority: ${idea.priority}/10${boost}`}><span>{rank + 1}</span><span className="note-page-divider" aria-hidden="true">|</span><span>{points}<small>pts</small></span></span><button className="icon-button" aria-label="Edit this idea" onClick={onEdit}><MoreHorizontal size={19}/></button></div>
     <h3>{idea.text}</h3>{idea.context && <p className="focus-context">{idea.context}</p>}
     <div className="focus-note-footer"><time dateTime={idea.created_at}>Captured {captureTime(idea.created_at)}</time></div>
   </article>;
@@ -44,7 +46,8 @@ export default function App() {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const active = store.ideas.filter(i => !i.reviewed_at);
   const reviewed = store.ideas.filter(i => i.reviewed_at).sort((a, b) => Date.parse(b.reviewed_at!) - Date.parse(a.reviewed_at!));
-  const orderedQueue = useMemo(() => orderIdeas(store.ideas.filter(i => !i.reviewed_at && (bucket === 'all' || i.category === bucket))), [store.ideas, bucket]);
+  const rankingTime = useMemo(() => Date.now(), [clock, store.ideas]);
+  const orderedQueue = useMemo(() => orderIdeas(store.ideas.filter(i => !i.reviewed_at && (bucket === 'all' || i.category === bucket)), rankingTime), [store.ideas, bucket, rankingTime]);
   const queueCount = orderedQueue.length;
   const pageIndex = Math.max(0, orderedQueue.findIndex(idea => idea.id === browsedId));
   const focused = orderedQueue[pageIndex];
@@ -53,7 +56,15 @@ export default function App() {
     if (store.ready && bucket !== 'all' && !store.buckets.includes(bucket)) { setBucket('all'); setBrowsedId(null); }
   }, [store.ready, store.buckets, bucket]);
 
-  useEffect(() => { const interval = setInterval(() => setClock(Date.now()), 60000); return () => clearInterval(interval); }, []);
+  useEffect(() => {
+    // Refresh open queues at UTC midnight and at the exact end of each 48-hour boost.
+    let next = (Math.floor(rankingTime / DAY_MS) + 1) * DAY_MS;
+    for (const idea of orderedQueue) {
+      if (hasFreshBoost(idea, rankingTime)) next = Math.min(next, Date.parse(idea.created_at) + BOOST_MS);
+    }
+    const timer = window.setTimeout(() => setClock(Date.now()), Math.max(1, next - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [orderedQueue, rankingTime]);
   useEffect(() => { if (!toast) return; const timer = setTimeout(() => setToast(''), 5000); return () => clearTimeout(timer); }, [toast]);
   useEffect(() => { if (modal) { dialogRef.current?.showModal(); setActionError(''); } else dialogRef.current?.close(); }, [modal]);
   useEffect(() => {
@@ -109,11 +120,8 @@ export default function App() {
     const pending = { undo: false };
     pendingPop.current = pending;
     try {
-      const popped = pageIndex === 0
-        ? await store.pop(bucket === 'all' ? undefined : bucket, focused.id)
-        : await store.save({ ...focused, reviewed_at: new Date().toISOString() }, true);
+      const popped = await store.pop(focused);
       if (pendingPop.current !== pending) return;
-      if (!popped) { setToast('The queue is empty.'); return; }
       popHistory.current.push({ id: popped.id, reviewed_at: popped.reviewed_at });
       setBrowsedId(nextId);
       if (pending.undo) await restorePop(popped);
@@ -167,7 +175,7 @@ export default function App() {
         {screen === 'queue' ? <section className="idea-section">
           <div className="idea-box pop-box">
             <div className="pop-stage">
-              {store.loading && !store.ideas.length ? <div className="empty-box"><LoaderCircle className="spinning" size={30}/><h3>Loading queue...</h3></div> : focused ? <IdeaNotebook key={bucket} index={pageIndex} count={queueCount} nextColors={[1, 2].filter(step => step < queueCount).map(step => bucketColors[orderedQueue[(pageIndex + step) % queueCount].category])} disabled={busy || !store.ready} onPageChange={index => setBrowsedId(orderedQueue[index].id)}><FocusNote idea={focused} now={clock} rank={pageIndex} onEdit={() => setModal(focused)}/></IdeaNotebook> : <div className="closed-box-state"><div className="closed-note-stack" aria-hidden="true"><span/><span/><span><StickyNote size={36}/></span></div><h3>Your queue is empty.</h3><p>Choose Add idea to start your queue.</p></div>}
+              {store.loading && !store.ideas.length ? <div className="empty-box"><LoaderCircle className="spinning" size={30}/><h3>Loading queue...</h3></div> : focused ? <IdeaNotebook key={bucket} index={pageIndex} count={queueCount} nextColors={[1, 2].filter(step => step < queueCount).map(step => bucketColors[orderedQueue[(pageIndex + step) % queueCount].category])} disabled={busy || !store.ready} onPageChange={index => setBrowsedId(orderedQueue[index].id)}><FocusNote idea={focused} now={rankingTime} rank={pageIndex} onEdit={() => setModal(focused)}/></IdeaNotebook> : <div className="closed-box-state"><div className="closed-note-stack" aria-hidden="true"><span/><span/><span><StickyNote size={36}/></span></div><h3>Your queue is empty.</h3><p>Choose Add idea to start your queue.</p></div>}
             </div>
             <div className="box-lip"><span className="box-label"><Box size={15}/>{bucket === 'all' ? 'THE IDEA BOX' : bucket.toUpperCase()}</span></div>
           </div>
@@ -181,7 +189,7 @@ export default function App() {
     <dialog ref={dialogRef} className="app-dialog" onCancel={() => setModal(null)} onClick={e => { if (e.target === dialogRef.current) setModal(null); }}><div className="dialog-content"><button className="icon-button dialog-close" aria-label="Close dialog" onClick={() => setModal(null)}><X size={21}/></button>
       {(modal === 'new' || (modal && typeof modal === 'object')) && <IdeaEditor buckets={store.buckets} key={typeof modal === 'object' ? modal.id : modal} idea={typeof modal === 'object' ? modal : undefined} busy={busy || !store.ready} onSave={idea => run(async () => { const saved = await store.save(idea, !!modal && typeof modal === 'object'); setModal(null); setToast(saved ? 'Saved in your queue.' : 'Capture canceled. No note added.'); })} onReview={idea => run(async () => { await store.save({ ...idea, reviewed_at: idea.reviewed_at ? null : new Date().toISOString() }, true); setModal(null); setToast(idea.reviewed_at ? 'Back in your queue.' : 'Saved in Reviewed.'); })}/>}
       {modal === 'settings' && (store.hosted ? <HostedSettings email={store.user?.email} busy={busy} onMoveLocal={() => run(async () => { const count = await store.importNotes(readLocal() ?? []); setToast(`Moved ${count} browser notes online.`); })} onExport={() => exportIdeas(store.ideas)} onImport={() => importRef.current?.click()}/> : <AccountSettings buckets={store.buckets} onDeleteBucket={deleteBucket} email={store.user?.email} busy={busy || !store.ready} hourlyCleanup={store.hourlyCleanup} onCleanupChange={enabled => void run(() => store.setReviewedCleanup(enabled))} onSignOut={() => void run(async () => { const { error } = await supabase!.auth.signOut(); if (error) throw error; })} onExport={() => exportIdeas(store.ideas)} onImport={() => importRef.current?.click()}/>)}
-      {modal === 'help' && <div className="help-content"><h2>How IdeaQueue works</h2><ol><li><strong>Browse the queue.</strong><span>The highest-priority idea appears first. Click a note to advance one page, or scroll up/down to move one page per gesture. Swipes also turn pages. On a keyboard, use ↑ / ↓ or Page Up / Page Down. The last page loops to the first; going back from the first opens the last. Long notes scroll within their page before the next gesture turns it. Back to top or Home returns to the highest priority.</span></li><li><strong>Add and review ideas.</strong><span>Add idea captures a typed or dictated thought. Pop idea moves the displayed note to Reviewed and shows the next note, looping back to the first after the last. Press Ctrl+Z (⌘Z on Mac) to undo the last pop in this tab. Browsing does not mark notes reviewed. Find out searches the displayed note on Google.</span></li><li><strong>Priority and cleanup.</strong><span>Priority grows daily without rewriting notes; starting priority breaks ties between adjusted days. Reviewed notes clear hourly by default. Turn hourly cleanup off in Settings to retain each note for 7 days after review.</span></li></ol>{!store.hosted && <AgentSettings/>}<LegalLinks/><p className="help-tip"><kbd>Ctrl / ⌘ K</kbd> opens Add idea.</p><button className="button" onClick={() => setModal(null)}>Got it <Check size={16}/></button></div>}
+      {modal === 'help' && <div className="help-content"><h2>How IdeaQueue works</h2><ol><li><strong>Browse the queue.</strong><span>The highest-priority idea appears first. Click a note to advance one page, or scroll up/down to move one page per gesture. Swipes also turn pages. On a keyboard, use ↑ / ↓ or Page Up / Page Down. The last page loops to the first; going back from the first opens the last. Long notes scroll within their page before the next gesture turns it. Back to top or Home returns to the highest priority.</span></li><li><strong>Add and review ideas.</strong><span>Add idea captures a typed or dictated thought. Pop idea moves the displayed note to Reviewed and shows the next note, looping back to the first after the last. Press Ctrl+Z (⌘Z on Mac) to undo the last pop in this tab. Browsing does not mark notes reviewed. Find out searches the displayed note on Google.</span></li><li><strong>Priority and cleanup.</strong><span>For 48 hours, a 9 ranks as 14 and a 10 ranks as 15. Their points stay at 9 and 10, then become 10 and 11 when the boost ends. Other notes gain a point each UTC day up to 10. After reaching 10, ideas gain points at 2, 6, 14, 30 and 62 days, up to 15. Higher starting priority wins ties, then cards alternate newest and oldest. Reviewed notes clear hourly by default. Turn hourly cleanup off in Settings to retain each note for 7 days after review.</span></li></ol>{!store.hosted && <AgentSettings/>}<LegalLinks/><p className="help-tip"><kbd>Ctrl / ⌘ K</kbd> opens Add idea.</p><button className="button" onClick={() => setModal(null)}>Got it <Check size={16}/></button></div>}
       {actionError && <div className="dialog-error" role="alert">{actionError}</div>}
     </div></dialog>
     {toast && <div className="toast" role="status"><span><Check size={17}/></span>{toast}<button className="icon-button" aria-label="Dismiss notification" onClick={() => setToast('')}><X size={16}/></button></div>}

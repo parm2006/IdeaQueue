@@ -7,8 +7,7 @@ One responsive web app instead of separate desktop and mobile codebases. The des
 ## Core behavior
 
 - Capture text, optional context, class/category, note color, and priority (1–10).
-- Use a binary heap: adjusted UTC creation day ascending, stored starting priority descending, real capture timestamp ascending, then ID.
-- The adjusted day is UTC creation day minus starting priority days. Current points are today's UTC day minus that adjusted day; they grow daily without a cap or daily writes. Keep actual timestamps and starting priorities unchanged.
+- Apply the queue ordering rules in [the README](../README.md#queue-ordering) to every active note. Preserve stored priorities, timestamps and Reviewed status.
 - Always display the highest-priority pending idea from all buckets or the selected bucket, alongside the queue count. Pop reviews the visible idea and displays the next one. Loading or viewing never marks it reviewed. A stale pop must refresh without reviewing another note. Keep past pops in Reviewed, where notes can be edited or restored without losing their original creation time. Remove pending-note browsing, search, sort controls, and redundant capture buttons/forms.
 - Provide a clearly labeled browser-local workspace with example notes. Saved personal notes survive refresh. Examples stay separate from the cloud account.
 - The hosted Site uses owner-only Sites sign-in and a managed D1 database. A Worker API validates writes and uses one atomic SQLite pop statement. The existing Supabase path remains optional for independent deployments.

@@ -35,90 +35,85 @@ export function availableCategory(category: Category, buckets: Category[]): Cate
 
 export const DAY_MS = 86400000;
 
-/** Priority backdates the UTC creation day; stored timestamps and priorities stay intact. */
-export function effectiveDay(idea: Idea): number {
-  return Math.floor(Date.parse(idea.created_at) / DAY_MS) - idea.priority;
+export const BOOST_MS = 2 * DAY_MS;
+const AGING_DAYS = [2, 6, 14, 30, 62];
+
+export function hasFreshBoost(idea: Idea, now: number): boolean {
+  const elapsed = now - Date.parse(idea.created_at);
+  return idea.priority >= 9 && elapsed >= 0 && elapsed < BOOST_MS;
 }
 
-/** The virtual UTC midnight of the adjusted ranking day, never persisted. */
-export function effectiveDate(idea: Idea): number {
-  return effectiveDay(idea) * DAY_MS;
-}
-
-/** UTC calendar days since the ranking day, calculated on demand without a cap. */
+/** Score from the original capture date, including notes saved before capped aging. */
 export function effectivePriority(idea: Idea, now = Date.now()): number {
-  return Math.floor(now / DAY_MS) - effectiveDay(idea);
+  if (hasFreshBoost(idea, now)) return idea.priority;
+  const age = Math.max(0, Math.floor(now / DAY_MS) - Math.floor(Date.parse(idea.created_at) / DAY_MS));
+  const daysAtTen = age - (10 - idea.priority);
+  if (daysAtTen < 0) return idea.priority + age;
+  let points = 10;
+  for (const threshold of AGING_DAYS) {
+    if (daysAtTen < threshold) break;
+    points++;
+  }
+  return points;
 }
 
-function compareIdeas(a: Idea, b: Idea): number {
-  const adjustedDay = effectiveDay(b) - effectiveDay(a);
-  if (adjustedDay !== 0) return adjustedDay;
-  const basePriority = a.priority - b.priority;
-  if (basePriority !== 0) return basePriority;
-  const created = Date.parse(b.created_at) - Date.parse(a.created_at);
-  if (Number.isFinite(created) && created !== 0) return created;
-  return a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
+/** The temporary boost changes order only, never the displayed points or saved priority. */
+export function rankingPriority(idea: Idea, now: number): number {
+  return hasFreshBoost(idea, now) ? idea.priority + 5 : effectivePriority(idea, now);
 }
 
-/** A binary max heap: oldest adjusted UTC day, highest base priority, then timestamp/id FIFO. */
+/** Ties depend on the entire group, so a pairwise comparator alone can't alternate ages. */
+export function orderIdeas(ideas: Idea[], now = Date.now()): Idea[] {
+  const ranked = ideas.map(idea => ({
+    idea, points: rankingPriority(idea, now), created: Date.parse(idea.created_at),
+  }));
+  ranked.sort((a, b) => b.points - a.points || b.idea.priority - a.idea.priority ||
+    b.created - a.created || a.idea.id.localeCompare(b.idea.id));
+
+  const ordered: Idea[] = [];
+  for (let start = 0; start < ranked.length;) {
+    const { points, idea } = ranked[start];
+    let end = start + 1;
+    while (end < ranked.length && ranked[end].points === points && ranked[end].idea.priority === idea.priority) end++;
+    for (let newest = start, oldest = end - 1; newest <= oldest; newest++, oldest--) {
+      ordered.push(ranked[newest].idea);
+      if (newest !== oldest) ordered.push(ranked[oldest].idea);
+    }
+    start = end;
+  }
+  return ordered;
+}
+
+/** Keep the current order between pops so an alternating group doesn't restart at newest. */
 export class PriorityQueue {
-  private heap: Idea[];
+  private entries: Idea[];
+  private dirty = true;
+  private readonly now: number;
 
-  // The optional clock argument is retained for compatibility; date ordering does not use it.
-  constructor(ideas: Idea[] = [], _now = Date.now()) {
-    this.heap = [...ideas];
-    for (let i = Math.floor(this.heap.length / 2) - 1; i >= 0; i--) this.siftDown(i);
+  constructor(ideas: Idea[] = [], now = Date.now()) {
+    this.entries = [...ideas];
+    this.now = now;
   }
 
-  get size(): number {
-    return this.heap.length;
+  get size(): number { return this.entries.length; }
+
+  push(idea: Idea) {
+    this.entries.push(idea);
+    this.dirty = true;
   }
 
   peek(): Idea | undefined {
-    return this.heap[0];
-  }
-
-  push(idea: Idea): void {
-    this.heap.push(idea);
-    let index = this.heap.length - 1;
-    while (index > 0) {
-      const parent = Math.floor((index - 1) / 2);
-      if (compareIdeas(this.heap[index], this.heap[parent]) <= 0) break;
-      [this.heap[index], this.heap[parent]] = [this.heap[parent], this.heap[index]];
-      index = parent;
+    if (this.dirty) {
+      this.entries = orderIdeas(this.entries, this.now).reverse();
+      this.dirty = false;
     }
+    return this.entries.at(-1);
   }
 
   pop(): Idea | undefined {
-    if (this.heap.length === 0) return undefined;
-    const first = this.heap[0];
-    const last = this.heap.pop()!;
-    if (this.heap.length > 0) {
-      this.heap[0] = last;
-      this.siftDown(0);
-    }
-    return first;
+    this.peek();
+    return this.entries.pop();
   }
-
-  private siftDown(index: number): void {
-    while (true) {
-      const left = index * 2 + 1;
-      const right = left + 1;
-      let best = index;
-      if (left < this.heap.length && compareIdeas(this.heap[left], this.heap[best]) > 0) best = left;
-      if (right < this.heap.length && compareIdeas(this.heap[right], this.heap[best]) > 0) best = right;
-      if (best === index) return;
-      [this.heap[index], this.heap[best]] = [this.heap[best], this.heap[index]];
-      index = best;
-    }
-  }
-}
-
-export function orderIdeas(ideas: Idea[], now = Date.now()): Idea[] {
-  const queue = new PriorityQueue(ideas, now);
-  const ordered: Idea[] = [];
-  while (queue.size > 0) ordered.push(queue.pop()!);
-  return ordered;
 }
 
 const categoryKeywords: [Category, RegExp][] = [

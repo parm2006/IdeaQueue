@@ -11,7 +11,7 @@ create table if not exists public.ideas (
   reviewed_at timestamptz
 );
 create index if not exists ideas_user_active on public.ideas(user_id, created_at) where reviewed_at is null;
--- Adjust the UTC creation day by the unchanged base priority; no daily writes.
+-- Retain the legacy queue index for older clients.
 create index if not exists ideas_user_queue_day on public.ideas(
   user_id, (((created_at at time zone 'UTC')::date) - priority), priority desc, created_at, id
 ) where reviewed_at is null;
@@ -37,10 +37,18 @@ begin
   if p_category is not null and p_category not in ('General','Projects','Computer science','Mathematics','Reading','Personal') then
     raise exception 'Invalid category';
   end if;
-  select id into selected_id from public.ideas
-  where user_id = auth.uid() and reviewed_at is null and (p_category is null or category = p_category)
-  order by ((created_at at time zone 'UTC')::date - priority) asc, priority desc, created_at asc, id asc
-  limit 1 for update skip locked;
+  -- The first card in a tied group is the newest.
+  select i.id into selected_id from public.ideas i
+  cross join lateral (select i.priority + greatest(0,
+    (now() at time zone 'UTC')::date - (i.created_at at time zone 'UTC')::date) as age_score) ranked
+  where i.user_id = auth.uid() and i.reviewed_at is null and (p_category is null or i.category = p_category)
+  order by case
+    when i.priority >= 9 and i.created_at <= now() and i.created_at > now() - interval '48 hours' then i.priority + 5
+    when age_score >= 72 then 15 when age_score >= 40 then 14
+    when age_score >= 24 then 13 when age_score >= 16 then 12
+    when age_score >= 12 then 11 else least(10, age_score)
+  end desc, i.priority desc, i.created_at desc, i.id
+  limit 1 for update of i skip locked;
   if p_expected_id is not null and selected_id is distinct from p_expected_id then
     raise exception 'Your queue changed. The latest upcoming idea is now shown; tap Pop again.';
   end if;

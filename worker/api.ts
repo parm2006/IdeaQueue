@@ -218,11 +218,22 @@ export async function handleApi(request: Request, env: ApiEnv): Promise<Response
         throw new ApiError(400, 'Expected idea id must be a UUID.');
       }
       const whereCategory = selectedCategory === null ? '' : ' AND category = ?';
-      const sql = `UPDATE ideas SET reviewed_at = ? WHERE id = (
-        SELECT id FROM ideas WHERE reviewed_at IS NULL${whereCategory}
-        ORDER BY date(created_at, '-' || priority || ' days') ASC,
-          priority DESC, created_at ASC, id ASC LIMIT 1
-      )${expectedId === undefined ? '' : ' AND id = ?'} RETURNING ${IDEA_COLUMNS}`;
+      // The notebook may be on any page. Without a visible ID, select the first
+      // card by score, starting priority and newest capture in the leading tie.
+      const target = expectedId !== undefined ? `reviewed_at IS NULL${whereCategory} AND id = ?` : `id = (
+        SELECT id FROM (
+          SELECT id, priority, created_at,
+            priority + max(0, julianday(date('now')) - julianday(date(created_at))) AS age_score
+          FROM ideas WHERE reviewed_at IS NULL${whereCategory}
+        ) ORDER BY CASE
+          WHEN priority >= 9 AND julianday('now') - julianday(created_at) >= 0
+            AND julianday('now') - julianday(created_at) < 2 THEN priority + 5
+          WHEN age_score >= 72 THEN 15 WHEN age_score >= 40 THEN 14
+          WHEN age_score >= 24 THEN 13 WHEN age_score >= 16 THEN 12
+          WHEN age_score >= 12 THEN 11 ELSE min(10, age_score)
+        END DESC, priority DESC, created_at DESC, id ASC LIMIT 1
+      )`;
+      const sql = `UPDATE ideas SET reviewed_at = ? WHERE ${target} RETURNING ${IDEA_COLUMNS}`;
       const statement = env.DB.prepare(sql).bind(
         ...(selectedCategory === null ? [new Date().toISOString()] : [new Date().toISOString(), selectedCategory]),
         ...(expectedId === undefined ? [] : [expectedId]),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createIdea, DAY_MS, effectiveDate, effectiveDay, effectivePriority, inferCategory, latestPop, orderIdeas, PriorityQueue, seedIdeas, type Category, type Idea, type NoteColor } from './queue';
+import { createIdea, DAY_MS, effectivePriority, inferCategory, latestPop, orderIdeas, PriorityQueue, rankingPriority, seedIdeas, type Category, type Idea, type NoteColor } from './queue';
 
 const NOW = Date.parse('2026-10-08T12:00:00Z');
 const UTC_MIDNIGHT = Date.parse('2026-10-08T00:00:00Z');
@@ -34,82 +34,89 @@ describe('undo pop', () => {
 });
 
 describe('priority aging', () => {
-  it('adds a point at UTC midnight rather than after 24 elapsed hours', () => {
-    const note = idea('a', 4);
-    expect(effectivePriority(note, UTC_MIDNIGHT + DAY_MS - 1)).toBe(4);
-    expect(effectivePriority(note, UTC_MIDNIGHT + DAY_MS)).toBe(5);
-    expect(effectivePriority(note, UTC_MIDNIGHT + 2 * DAY_MS)).toBe(6);
+  it('adds one point per UTC day up to 10 and never ages future notes backward', () => {
+    const note = idea('a', 8);
+    expect(effectivePriority(note, UTC_MIDNIGHT + DAY_MS - 1)).toBe(8);
+    expect(effectivePriority(note, UTC_MIDNIGHT + DAY_MS)).toBe(9);
+    expect(effectivePriority(note, UTC_MIDNIGHT + 2 * DAY_MS)).toBe(10);
+    expect(effectivePriority(idea('future', 4, -72), NOW)).toBe(4);
   });
-  it('allows scores to grow beyond ten without modifying the record', () => {
-    const note = idea('a', 9, 720);
-    const original = { ...note };
-    expect(effectivePriority(note, NOW)).toBe(39);
-    expect(effectivePriority(note, NOW + 365 * DAY_MS)).toBe(404);
-    expect(note).toEqual(original);
+
+  it('boosts only starting 9s and 10s for exactly 48 hours, with normal aging underneath', () => {
+    for (const priority of [9, 10]) {
+      const note = idea('fresh', priority);
+      for (const offset of [0, DAY_MS, 2 * DAY_MS - 1]) {
+        expect(effectivePriority(note, NOW + offset)).toBe(priority);
+        expect(rankingPriority(note, NOW + offset)).toBe(priority + 5);
+      }
+      expect(effectivePriority(note, NOW + 2 * DAY_MS)).toBe(priority + 1);
+      expect(rankingPriority(note, NOW + 2 * DAY_MS)).toBe(priority + 1);
+      expect(note.priority).toBe(priority);
+    }
+    expect(effectivePriority(idea('eight', 8, 24), NOW)).toBe(9);
   });
-  it('uses UTC calendar day math for future dates, including negative scores', () => {
-    expect(effectivePriority(idea('a', 6, -72), NOW)).toBe(3);
-    expect(effectivePriority(idea('b', 1, -48), NOW)).toBe(-1);
-    expect(effectivePriority(idea('c', 1, -24), UTC_MIDNIGHT - 1)).toBe(-1);
-  });
-  it('offsets the ranking date by the selected number of days', () => {
-    expect(effectiveDay(idea('a', 10))).toBe(Math.floor(NOW / DAY_MS) - 10);
-    expect(effectiveDate(idea('a', 10))).toBe(UTC_MIDNIGHT - 10 * DAY_MS);
-    expect(effectiveDate(idea('b', 1))).toBe(UTC_MIDNIGHT - DAY_MS);
+
+  it('recalculates existing ideas at each doubling threshold and caps at 15', () => {
+    const note = idea('old', 3);
+    const atTen = UTC_MIDNIGHT + 7 * DAY_MS;
+    for (const [i, days] of [2, 6, 14, 30, 62].entries()) {
+      expect(effectivePriority(note, atTen + days * DAY_MS - 1)).toBe(10 + i);
+      expect(effectivePriority(note, atTen + days * DAY_MS)).toBe(11 + i);
+    }
+    expect(effectivePriority(note, NOW + 10000 * DAY_MS)).toBe(15);
   });
 });
 
-describe('binary priority heap', () => {
-  it('pops every entry in effective priority order', () => {
-    const queue = new PriorityQueue([idea('low', 1), idea('high', 9), idea('aged', 7, 72), idea('middle', 5)], NOW);
-    expect(queue.size).toBe(4);
-    expect(queue.peek()?.id).toBe('aged');
-    expect(Array.from({ length: 4 }, () => queue.pop()?.id)).toEqual(['aged', 'high', 'middle', 'low']);
-    expect(queue.size).toBe(0);
-    expect(queue.pop()).toBeUndefined();
-    expect(queue.peek()).toBeUndefined();
-  });
-  it('sifts pushed entries upward and restores order after a pop', () => {
-    const queue = new PriorityQueue([idea('a', 3), idea('b', 5), idea('c', 4)], NOW);
-    queue.push(idea('d', 10));
-    expect(queue.pop()?.id).toBe('d');
-    queue.push(idea('e', 6));
-    expect(Array.from({ length: 4 }, () => queue.pop()?.id)).toEqual(['e', 'b', 'c', 'a']);
-  });
-  it('uses actual timestamp FIFO when adjusted day and base priority tie, then ascending id', () => {
-    const input = [idea('z', 5), idea('b', 5, 6), idea('a', 5, 6)];
-    expect(orderIdeas(input, NOW).map(({ id }) => id)).toEqual(['a', 'b', 'z']);
-    expect(input.map(({ id }) => id)).toEqual(['z', 'b', 'a']);
-  });
-  it('matches a reference ordering across a larger heap', () => {
-    const input = Array.from({ length: 80 }, (_, i) => idea(String(i).padStart(3, '0'), (i * 7) % 10 + 1, (i * 13) % 240));
-    const expected = [...input].sort((a, b) => effectiveDay(a) - effectiveDay(b) || b.priority - a.priority || Date.parse(a.created_at) - Date.parse(b.created_at) || a.id.localeCompare(b.id));
-    expect(orderIdeas(input, NOW)).toEqual(expected);
-  });
-  it('ranks a twenty-day-old priority one above a fresh priority ten', () => {
-    expect(orderIdeas([idea('fresh', 10), idea('old', 1, 20 * 24)], NOW).map(({ id }) => id)).toEqual(['old', 'fresh']);
-  });
-  it('uses higher base priority for a day tie even when captured later', () => {
-    const freshHigh = idea('fresh', 8);
-    const oldLow = idea('old', 6, 48);
-    expect(effectiveDay(freshHigh)).toBe(effectiveDay(oldLow));
-    expect(effectivePriority(freshHigh, NOW)).toBe(effectivePriority(oldLow, NOW));
-    expect(orderIdeas([oldLow, freshHigh], NOW)).toEqual([freshHigh, oldLow]);
-  });
-  it('ignores subday creation time for primary ranking but preserves it for FIFO', () => {
-    const morning = idea('morning', 4, 6);
-    const noon = idea('noon', 4);
-    expect(effectiveDate(morning)).toBe(effectiveDate(noon));
-    expect(effectivePriority(morning, NOW)).toBe(effectivePriority(noon, NOW));
-    expect(orderIdeas([noon, morning], NOW)).toEqual([morning, noon]);
-  });
-  it('keeps ordering independent of the clock and leaves all stored fields unchanged', () => {
-    const input = [idea('a', 7, -12), idea('b', 3, 90), idea('c', 5)];
+describe('queue ordering', () => {
+  it('alternates newest and oldest within each score and starting priority', () => {
+    const input = [
+      idea('middle', 10, 100 * 24), idea('oldest', 10, 300 * 24), idea('fresh', 10),
+      idea('next-oldest', 10, 200 * 24), idea('recent', 10, 70 * 24),
+      idea('low-base', 1, 500 * 24), idea('nine', 9),
+    ];
     const original = structuredClone(input);
-    expect(orderIdeas(input, NOW - 100 * DAY_MS)).toEqual(orderIdeas(input, NOW + 100 * DAY_MS));
-    const queue = new PriorityQueue(input, NOW + DAY_MS);
-    queue.pop(); queue.push(idea('d', 10));
+    const expected = ['fresh', 'oldest', 'recent', 'next-oldest', 'middle', 'low-base', 'nine'];
+    expect(orderIdeas(input, NOW).map(i => i.id)).toEqual(expected);
     expect(input).toEqual(original);
+    const queue = new PriorityQueue(input, NOW);
+    expect(queue.peek()?.id).toBe('fresh');
+    expect(Array.from({ length: queue.size }, () => queue.pop()?.id)).toEqual(expected);
+    expect(queue.pop()).toBeUndefined();
+  });
+
+  it('uses score before starting priority, then starts each tied group with newest', () => {
+    const input = [idea('old-nine', 9, 45 * 24), idea('eight', 8, 97 * 24),
+      idea('fresh-nine', 9), idea('ten', 10, 34 * 24), idea('ancient-nine', 9, 59 * 24)];
+    expect(orderIdeas(input, NOW).map(i => i.id)).toEqual(['eight', 'ten', 'fresh-nine', 'ancient-nine', 'old-nine']);
+  });
+
+  it('re-ranks on boost expiry without changing stored fields or rejuvenating restored cards', () => {
+    const old = idea('old', 1, 20 * 24);
+    const fresh = idea('fresh', 10);
+    expect(orderIdeas([old, fresh], NOW)).toEqual([fresh, old]);
+    expect(orderIdeas([old, fresh], NOW + 2 * DAY_MS)).toEqual([old, fresh]);
+    expect(old.priority).toBe(1);
+    expect(old.created_at).toBe(new Date(NOW - 20 * DAY_MS).toISOString());
+  });
+
+  it('breaks identical timestamps deterministically and reorders after pushes', () => {
+    const queue = new PriorityQueue([idea('z', 5), idea('a', 5)], NOW);
+    expect(queue.peek()?.id).toBe('a');
+    queue.push(idea('urgent', 10));
+    expect(queue.pop()?.id).toBe('urgent');
+    expect(queue.pop()?.id).toBe('a');
+    expect(queue.pop()?.id).toBe('z');
+    expect(queue.size).toBe(0);
+  });
+
+  it('returns each note exactly once even for many ties', () => {
+    const input = Array.from({ length: 200 }, (_, i) => idea(String(i), i % 10 + 1, (i * 83) % 3500));
+    const ordered = orderIdeas(input, NOW);
+    expect(ordered).toHaveLength(input.length);
+    expect(new Set(ordered)).toEqual(new Set(input));
+    expect(orderIdeas([...input].reverse(), NOW)).toEqual(ordered);
+    const ranks = ordered.map(i => 11 * rankingPriority(i, NOW) + i.priority);
+    expect(ranks).toEqual([...ranks].sort((a, b) => b - a));
   });
 });
 
