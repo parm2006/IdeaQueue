@@ -1,19 +1,31 @@
-const GESTURE_GAP_MS = 400;
-type WheelInput = Pick<WheelEvent, 'timeStamp' | 'deltaX' | 'deltaY' | 'ctrlKey' | 'preventDefault'>;
+type WheelInput = Pick<WheelEvent, 'deltaX' | 'deltaY' | 'ctrlKey' | 'preventDefault'>;
 
 export function createNotebookWheel() {
-  let lastEvent = -Infinity;
+  let frame: number | undefined;
+  let moved = false;
   let turned = false;
 
-  return (event: WheelInput, canScrollNote: (step: number) => boolean, turn: (step: number) => void) => {
+  function reset() {
+    if (frame !== undefined) cancelAnimationFrame(frame);
+    frame = undefined;
+    moved = false;
+    turned = false;
+  }
+
+  function checkFrame() {
+    // Wheel events usually stop arriving instead of reporting a final zero.
+    if (!moved) return reset();
+    moved = false;
+    frame = requestAnimationFrame(checkFrame);
+  }
+
+  function handle(event: WheelInput, canScrollNote: (step: number) => boolean, turn: (step: number) => void) {
     if (event.ctrlKey) return;
-    // Every event, including sideways drift and inertia, extends the same gesture.
-    const first = event.timeStamp - lastEvent > GESTURE_GAP_MS;
-    const vertical = event.deltaY !== 0 && Math.abs(event.deltaY) >= Math.abs(event.deltaX);
-    if (!vertical && first) return;
-    lastEvent = event.timeStamp;
-    if (!vertical) return;
-    if (first) turned = false;
+    if (event.deltaY === 0) return reset();
+    if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+    const first = frame === undefined;
+    moved = true;
+    if (first) frame = requestAnimationFrame(checkFrame);
 
     const step = Math.sign(event.deltaY);
     if (!turned && canScrollNote(step)) return;
@@ -22,5 +34,7 @@ export function createNotebookWheel() {
     if (!first) return;
     turned = true;
     turn(step);
-  };
+  }
+
+  return { handle, reset };
 }

@@ -2,7 +2,7 @@
 
 A responsive idea box for phone and desktop, with a spiral notebook for browsing your thoughts. One **Add idea** button captures typed or dictated thoughts. The notebook opens on the highest-priority note; **Pop idea** reviews the displayed note and shows the next note, looping back to the first after the last. **Find out ↗** searches Google for that note's text.
 
-Paired wire loops sit above the note controls, with a small fan of pages beneath showing the next ideas' actual colors. Swipe or scroll up or down to move one card per gesture. Keyboard arrows work too, and **Back to top** remains available. The Queue screen keeps functional labels and actions, with one **How IdeaQueue works** button for instructions.
+Paired wire loops sit above the note controls, with a small fan of pages beneath showing the next ideas' actual colors. Click a card to advance one place, or scroll up/down one card per gesture. Browse with swipes or keyboard arrows too; **Back to top** remains available. The Queue screen keeps functional labels and actions, with one **How IdeaQueue works** button for instructions.
 
 [Open IdeaQueue](https://ideaqueue.vercel.app) · [GitHub repository](https://github.com/parm2006/IdeaQueue) · [Install the iPhone Shortcut](https://www.icloud.com/shortcuts/ace61478ef2547c68fb6341b2e522e24)
 
@@ -12,7 +12,7 @@ The Vercel app uses **Supabase Postgres + Supabase Auth with Google OAuth**. Eve
 
 1. Open the live app and continue with Google. Each account starts with its own private idea box.
 2. Choose **Add idea** to type or dictate a thought. Bucket, starting priority, and context are optional. Note color follows its bucket.
-3. Start with the highest-priority thought, then swipe or scroll over the notebook to browse one card per gesture in priority order. **Pop idea** moves the displayed thought to Reviewed and shows the next note, looping back to the first after the last; **Find out** opens a Google search for that thought.
+3. Start with the highest-priority thought, then click to advance one card or scroll up/down one card per gesture to browse ideas in priority order. **Pop idea** moves the displayed thought to Reviewed and shows the next note, looping back to the first after the last; **Find out** opens a Google search for that thought.
 4. Use Reviewed to revisit or restore a note. Settings includes your reviewed-note cleanup preference, backups, the iPhone Shortcut installer, and personal capture tokens. Add idea stays available on both tabs.
 
 The live app is configured for Google sign-in and Supabase storage. The setup instructions below are for developers deploying another instance.
